@@ -12,6 +12,7 @@ filtered one only while the game builds that list (`LoadTrigger.toggleLoading`).
   the fill levels aren't a table.
 - **LOAD-004** The source's own fill level table is not changed; every other value `getAllFillLevels` returns, and
   every result of the game's function, is passed on.
+- **LOAD-005** An entry whose amount isn't a number is left out of the filtered list like an empty one.
 
 ## Cleaning up
 - **LOAD-010** After the game's function, the source has exactly its own `getAllFillLevels` back (its own field,

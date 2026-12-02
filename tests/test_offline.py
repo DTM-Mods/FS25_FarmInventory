@@ -799,7 +799,7 @@ def activate_swaps_the_list_and_prices_click_restores_it():
     eq(frame.categoryHeaderText.text, "INVENTORY", "TAB-010 header")
     eq(calls("reloadData"), 1, "LIST-033 list reloads")
     eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "2.1", "LIST-033 MILK still selected (first place it is kept)")
-    ok(frame.priceList.visible and not frame.noSellpointsText.visible, "LIST-040 empty state shown with goods in stock")
+    ok(frame.priceList.visible and not frame.noSellpointsText.visible, "LIST-040 no empty page with goods in stock")
 
     list.selectedSectionIndex, list.selectedIndex = 5, 1          -- FLOUR in the mill
     frame.subCategoryTabs[1].onClickCallback(frame, frame.subCategoryTabs[1])
@@ -982,9 +982,11 @@ def buttons_take_free_menu_actions_and_hide_or_show_locations():
     eq(button("HIDE").inputAction, "MENU_EXTRA_2", "HIDE-011 HIDE-012 HIDE in the new list, first free action")
 
     -- station mode and leaving the tab take them out again
+    dirty = calls("dirty")
     frame.sellingStationMode = true
     frame:update(16)
     eq(#infos, 1, "HIDE-013 buttons in station mode")
+    eq(calls("dirty"), dirty + 1, "HIDE-013 the bar is updated when Show Stations removes the buttons")
     frame.sellingStationMode = false
     frame:update(16)
     eq(#infos, 2, "HIDE-010 buttons back after station mode")
@@ -1011,9 +1013,11 @@ def buttons_cope_with_no_free_action_and_a_missing_button_list():
     frame:update(16)
     ok(#infos == 3 and infos[3].text == "HIDE" and infos[3].inputAction == "MENU_EXTRA_3", "HIDE-011 one free action goes to HIDE")
 
+    local dirty = calls("dirty")
     frame.menuButtonInfo = nil                     -- field renamed by a patch
     frame:update(16)
     eq(frame.sptButtons, nil, "HIDE-013 button state without a button list")
+    eq(calls("dirty"), dirty + 1, "HIDE-013 the bar is updated when the button list is gone")
     FarmInventory.toggleShowHidden(frame)
     eq(#frame.fillTypes, 6, "HIDE-003 SHOW HIDDEN still works without a button list")
     ''')
@@ -1400,6 +1404,120 @@ def load_filter_odd_sources_and_nested_leftovers():
     fire("deleteMap")
     ok(source.getAllFillLevels == own and #SiloLoadFilter.swaps == 0, "LOAD-011 undone when the map unloads")
     ''')
+
+
+# ----------------------------------------------------------------------------------------------- review additions
+@test
+def inventory_clicked_twice_keeps_the_prices_header():
+    run(new_lua(), r"""
+    standardFarm()
+    local frame = openInventory()
+    local full = frame.sptFullFillTypes
+    frame.sptTab.onClickCallback()
+    eq(frame.categoryHeaderText.text, "INVENTORY", "TAB-014 header after the second click")
+    ok(frame.sptFullFillTypes == full and #frame.fillTypes == 6, "TAB-014 the second click filters the game's full list again")
+    frame.subCategoryTabs[1].onClickCallback(frame, frame.subCategoryTabs[1])
+    eq(frame.categoryHeaderText.text, "PRICES", "TAB-014 TAB-011 the header from before the first click comes back")
+    ok(frame.fillTypes == full, "TAB-014 the full list comes back after two clicks")
+    """)
+
+
+@test
+def switching_off_keeps_a_list_the_game_rebuilt():
+    run(new_lua(), r"""
+    standardFarm()
+    -- the game replaced the list, then PRICES is clicked before the next frame
+    local frame = openInventory()
+    local rebuilt = {{ft("WHEAT")}, {ft("MILK")}}
+    frame.fillTypes = rebuilt
+    frame.subCategoryTabs[1].onClickCallback(frame, frame.subCategoryTabs[1])
+    ok(not frame.sptActive and frame.fillTypes == rebuilt, "LIST-034 the game's new list stays after the PRICES click")
+    -- the game changed a section of the filtered table in place, then the menu closes
+    frame = openInventory()
+    local filtered, full = frame.fillTypes, frame.sptFullFillTypes
+    table.insert(filtered[1], ft("HAY"))
+    frame:onFrameClose()
+    ok(frame.fillTypes == filtered and frame.fillTypes ~= full, "LIST-034 a list the game changed stays after closing the menu")
+    eq(frame.sptFullFillTypes, nil, "LIST-034 the old full list is dropped")
+    """)
+
+
+@test
+def productions_without_storage_and_pig_barn_without_groups():
+    run(new_lua(), r"""
+    placeable({name = "Empty Mill", spec_productionPoint = {productionPoint = {outputFillTypeIds = {[FT.FLOUR] = true}}}})
+    placeable({name = "Bare Mill", spec_productionPoint = {productionPoint = {}}})
+    placeable({name = "Odd Mill", spec_productionPoint = {productionPoint = {storage = {}, outputFillTypeIds = {[FT.FLOUR] = true}}}})
+    local locations = FarmInventory.getOwnLocations(1)
+    eq(names(locations), "production:Empty Mill, production:Bare Mill, production:Odd Mill", "STOCK-030 productions without a storage")
+    for i = 1, 3 do eq(next(locations[i].levels), nil, "STOCK-030 a production without a storage holds nothing (" .. i .. ")") end
+
+    local rows = FarmInventory.getFeedingRobotRows({spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {
+        {fillType = FT.HAY, fillLevel = 3, capacity = 9}}}}, ["spec_FS25_PigBarnWithRobot.pigFeedRobot"] = {}})
+    ok(#rows == 1 and rows[1].fillTypeIndex == FT.HAY and rows[1].level == 3 and rows[1].capacity == 9,
+        "STOCK-043 a pig barn spec without groups uses the robot's bins")
+    """)
+
+
+@test
+def station_mode_keeps_goods_from_half_a_liter_over_all_locations():
+    run(new_lua(), r"""
+    placeable({name = "Silo", spec_silo = {storages = {storage({[FT.WHEAT] = 0.5, [FT.BARLEY] = 0.25, [FT.CANOLA] = 0.49})}}})
+    placeable({name = "Barn", spec_husbandry = {storage = storage({[FT.BARLEY] = 0.25})}})
+    local frame = openInventory()
+    frame.currentAcceptedFillTypes = {ft("WHEAT"), ft("BARLEY"), ft("CANOLA")}
+    frame:updateAcceptedFillTypes()
+    local accepted = frame.currentAcceptedFillTypes
+    ok(#accepted == 2 and accepted[1] == ft("WHEAT") and accepted[2] == ft("BARLEY"),
+        "LIST-050 STOCK-062 0.5 l (also over two locations) stays, 0.49 l goes: " .. #accepted)
+    """)
+
+
+@test
+def load_filter_drops_amounts_that_are_not_numbers():
+    run(new_lua(), r"""
+    fire("loadMap", "map")
+    local levels = {[FT.WHEAT] = 5, [FT.BARLEY] = "lots", [FT.CANOLA] = true}
+    local trigger = {source = {getAllFillLevels = function() return levels end}}
+    LoadTrigger.toggleLoading(trigger)
+    ok(trigger.shown ~= levels and trigger.shown[FT.WHEAT] == 5 and trigger.shown[FT.BARLEY] == nil
+        and trigger.shown[FT.CANOLA] == nil, "LOAD-005 entries that aren't numbers are left out")
+    levels = {[FT.BARLEY] = "lots"}
+    LoadTrigger.toggleLoading(trigger)
+    ok(trigger.shown == levels, "LOAD-005 LOAD-002 only entries that aren't numbers: the game's own list")
+    """)
+
+
+@test
+def amount_text_attribute_order():
+    run(new_lua(), r"""
+    standardFarm()
+    local frame = openInventory()
+    local storageText, levelText = txt("-"), txt("-")
+    local cell = el({elements = {txt("Wheat"), levelText, storageText}})
+    cell.attributes = {fillLevel = levelText, storage = storageText}
+    cell.getAttribute = function(self, attribute) return self.attributes[attribute] end
+    frame:populateCellForItemInSection(frame.productList, 1, 1, cell)
+    ok(storageText.text == "1,000 l" and levelText.text == "-", "LIST-021 the storage attribute comes before fillLevel")
+    """)
+
+
+@test
+def unknown_robot_bin_is_logged_again_in_the_next_savegame():
+    lua = new_lua()
+    bin_code = "FarmInventory.getFeedingRobotRows({spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {{x = 1}}}}})"
+    run(lua, r"""
+    function dumps()
+        local n = 0
+        for _, line in ipairs(LOG) do if line:find("feeding robot bin without a known fill type", 1, true) then n = n + 1 end end
+        return n
+    end""")
+    run(lua, bin_code)
+    run(lua, bin_code)
+    run(lua, 'eq(dumps(), 1, "STOCK-042 logged once in a savegame")')
+    run(lua, read_script("scripts/FarmInventory.lua"), "@scripts/FarmInventory.lua")     # the next savegame loads the scripts again
+    run(lua, bin_code)
+    run(lua, 'eq(dumps(), 2, "STOCK-042 logged again after the scripts load for the next savegame")')
 
 
 # ----------------------------------------------------------------------------------------------- modDesc, texts, docs

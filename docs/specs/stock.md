@@ -27,7 +27,7 @@ Show Stations and the hidden list all build on these locations.
 - **STOCK-014** A fill type is a liquid when the map's `LIQUID` fill type category has it, or else when its name
   contains MILK, WATER, DIESEL, HERBICIDE, LIQUIDFERTILIZER, LIQUIDLIME, LIQUIDMANURE, DIGESTATE, DEF, METHANE,
   OIL, SYRUP, JUICE, WHEY, CREAM, VINEGAR, BRINE, SLURRY or ETHANOL (also on maps without categories). A fill type
-  the game doesn't know is not a liquid.
+  the game doesn't know is not a liquid, and without a fill type manager nothing is.
 
 ## Bunker silos
 - **STOCK-020** A bunker silo is one BUNKER SILO location holding its `fillLevel` of one good: the input fill type
@@ -51,7 +51,8 @@ Show Stations and the hidden list all build on these locations.
   log, later ones write nothing.
 - **STOCK-043** With FS25_PigBarnWithRobot's spec (`spec_FS25_PigBarnWithRobot.pigFeedRobot.groups`) the rows come
   from its groups instead of the robot's bins: the good named by the group's `hopper.marker`, else the group's
-  `foodFillType`, with the group's `fillLevel` and `capacity`; a group with neither is left out.
+  `foodFillType`, with the group's `fillLevel` and `capacity`; a group with neither is left out. A pig barn spec
+  without a `groups` list is ignored and the robot's bins are used.
 - **STOCK-044** A robot without a bin list, or a placeable without a robot, gives no rows and no error.
 
 ## Animal pens

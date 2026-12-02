@@ -24,6 +24,8 @@ sub-tab or closing the menu puts the game's list back.
 - **TAB-012** Switching to another sub-tab while the tab is on (keyboard paging) switches it off on the next frame,
   leaving that sub-tab's header alone.
 - **TAB-013** While the tab is on, every frame puts the INVENTORY header back when the game changed it.
+- **TAB-014** Clicking INVENTORY again while the tab is on filters the game's full list again and keeps the header
+  text from before the first click, which TAB-011 puts back.
 
 ## Closing the menu
 - **TAB-020** Closing the menu while the tab is on puts the full list back silently: no list reload, no selection

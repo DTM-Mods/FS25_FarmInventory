@@ -38,13 +38,17 @@ headings and the amount texts.
 
 ## Serving the list
 - **LIST-030** Only the product list is served from the filtered list (number of sections and rows, headings,
-  rows), and only while the tab is on, outside Show Stations and while the game hasn't changed the list; any other
-  list or state gets the game's own functions.
+  rows), and only while the tab is on, outside Show Stations and while the game hasn't changed the list (the frame's
+  list is still the mod's filtered table and each of its sections has as many rows as when it was filtered); any
+  other list or state gets the game's own functions.
 - **LIST-031** A section that isn't there has no rows.
 - **LIST-032** When the game rebuilds its list while the tab is on, the next frame filters the new list (which
   becomes the full list to put back) and reloads it.
 - **LIST-033** Filtering keeps the selected good selected, at the first place it is in the new list, or else
   selects the first row of the first section with rows; the list is reloaded.
+- **LIST-034** When the game replaced or changed the list while the tab was on and the tab is switched off before
+  the next frame filtered it again (PRICES click, another sub-tab or closing the menu), the game's list stays: the
+  full list from before is not put back over it.
 
 ## Nothing in stock
 - **LIST-040** With nothing to list (outside Show Stations) the page hides the price list, its slider, the
