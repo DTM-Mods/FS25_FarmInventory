@@ -1,5 +1,7 @@
 """Offline tests of FS25_FarmInventory: loads the scripts named in modDesc.xml into Lua 5.1 (lupa) with a
 stubbed game engine and fake GUI element trees, then exercises the mod. Every test gets a fresh Lua state.
+Every check message starts with the IDs of the requirements it checks (docs/specs, e.g. "STOCK-011 wheat of silo and
+extension"); `python ../.github/ci/spec_coverage.py --strict` lists the requirements no test names.
 Usage: python tests/test_offline.py        (needs: pip install lupa)   exit code 0 = all passed"""
 import os
 import re
@@ -242,7 +244,7 @@ function standardFarm()
     placeable({name = "Milk Tank", spec_silo = {storages = {storage({[FT.MILK] = 500})}}})
     placeable({name = "Farm Silo", x = 10.4, z = -20.6, xml = "silo.xml",
         spec_silo = {storages = {storage({[FT.WHEAT] = 600, [FT.BARLEY] = 0.4, [FT.CANOLA] = 0}), storage({[FT.WHEAT] = 400})}}})
-    placeable({name = "Neighbour Silo", farm = 2, spec_silo = {storages = {storage({[FT.WHEAT] = 9999})}}})
+    placeable({name = "Neighbor Silo", farm = 2, spec_silo = {storages = {storage({[FT.WHEAT] = 9999})}}})
 end
 SILO_KEY = "MapUS|silo.xml|10|-21"
 function names(locations)
@@ -306,24 +308,29 @@ def test(func):
 # ----------------------------------------------------------------------------------------------- loading, hooks
 @test
 def scripts_load_and_hooks_register():
-    assert SCRIPTS == ["scripts/FarmInventory.lua", "scripts/SiloLoadFilter.lua"], SCRIPTS
+    assert SCRIPTS == ["scripts/FarmInventory.lua", "scripts/SiloLoadFilter.lua"], "MOD-002 script order: %s" % SCRIPTS
     lua = new_lua(pre="GAME = {}; for k, v in pairs(InGameMenuStatisticsFrame) do GAME[k] = v end; GAME_TOGGLE = LoadTrigger.toggleLoading")
     run(lua, r'''
-    eq(#LISTENERS, 2, "mod event listeners")
-    ok(LISTENERS[1] == FarmInventory and LISTENERS[2] == SiloLoadFilter, "listeners are the two mod tables")
-    ok(InGameMenuStatisticsFrame.sptHooksInstalled and LoadTrigger.sltHooksInstalled, "hook flags")
+    eq(#LISTENERS, 2, "MOD-002 mod event listeners")
+    ok(LISTENERS[1] == FarmInventory and LISTENERS[2] == SiloLoadFilter, "MOD-002 listeners are the two mod tables")
+    ok(type(FarmInventory.loadMap) == "function" and type(FarmInventory.deleteMap) == "function" and FarmInventory.update == nil,
+        "MOD-002 FarmInventory listens to loadMap and deleteMap")
+    ok(type(SiloLoadFilter.loadMap) == "function" and type(SiloLoadFilter.update) == "function"
+        and type(SiloLoadFilter.deleteMap) == "function", "MOD-002 SiloLoadFilter listens to loadMap, update and deleteMap")
+    ok(logHas("[SiloLoadFilter] LoadTrigger.toggleLoading hooked, empty fill types hidden"), "MOD-023 log line of the hooked filter")
+    ok(InGameMenuStatisticsFrame.sptHooksInstalled and LoadTrigger.sltHooksInstalled, "TAB-030 hook flags")
     for _, name in ipairs({"onFrameOpen", "onFrameClose", "update", "updateAcceptedFillTypes", "getNumberOfSections",
         "getNumberOfItemsInSection", "getTitleForSectionHeader", "populateCellForItemInSection"}) do
-        ok(InGameMenuStatisticsFrame[name] ~= GAME[name], name .. " was not wrapped")
+        ok(InGameMenuStatisticsFrame[name] ~= GAME[name], "TAB-030 " .. name .. " was not wrapped")
     end
-    ok(LoadTrigger.toggleLoading ~= GAME_TOGGLE, "LoadTrigger.toggleLoading was not wrapped")
+    ok(LoadTrigger.toggleLoading ~= GAME_TOGGLE, "LOAD-012 LoadTrigger.toggleLoading was not wrapped")
     ''')
     # a second load (next savegame in the same game session) must not stack the hooks again
     run(lua, "WRAPPED = InGameMenuStatisticsFrame.onFrameOpen; WRAPPED_TOGGLE = LoadTrigger.toggleLoading")
     for rel in SCRIPTS:
         run(lua, read_script(rel), "@" + rel)
     run(lua, r'''
-    ok(InGameMenuStatisticsFrame.onFrameOpen == WRAPPED and LoadTrigger.toggleLoading == WRAPPED_TOGGLE, "hooks were stacked")
+    ok(InGameMenuStatisticsFrame.onFrameOpen == WRAPPED and LoadTrigger.toggleLoading == WRAPPED_TOGGLE, "MOD-024 hooks were stacked")
     ''')
 
 
@@ -331,24 +338,24 @@ def scripts_load_and_hooks_register():
 def unshipped_diag_script_compiles():
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     result = lua.globals().loadstring(read_script("scripts/SiloPricesDiag.lua"), "@scripts/SiloPricesDiag.lua")
-    assert not isinstance(result, tuple), result
+    assert not isinstance(result, tuple), "MOD-005 SiloPricesDiag.lua does not compile: %s" % (result,)
 
 
 @test
 def missing_game_classes_disable_the_mod_without_error():
     lua = new_lua(pre="InGameMenuStatisticsFrame = nil; LoadTrigger = nil")
     run(lua, r'''
-    eq(#LISTENERS, 0, "listeners without the game classes")
-    ok(logHas("InGameMenuStatisticsFrame not available, tab disabled"), "no log line for the missing frame class")
-    ok(logHas("LoadTrigger.toggleLoading not available, filter disabled"), "no log line for the missing LoadTrigger")
+    eq(#LISTENERS, 0, "MOD-020 MOD-023 listeners without the game classes")
+    ok(logHas("[FarmInventory] InGameMenuStatisticsFrame not available, tab disabled"), "MOD-020 no log line for the missing frame class")
+    ok(logHas("[SiloLoadFilter] LoadTrigger.toggleLoading not available, filter disabled"), "MOD-023 no log line for the missing LoadTrigger")
     -- the data side still works
     standardFarm()
-    eq(#FarmInventory.getOwnLocations(1), 6, "locations")
+    eq(#FarmInventory.getOwnLocations(1), 6, "MOD-020 the stock functions still work")
     g_currentMission.placeableSystem = nil
-    eq(#FarmInventory.getOwnLocations(1), 0, "locations without a placeable system")
+    eq(#FarmInventory.getOwnLocations(1), 0, "STOCK-001 locations without a placeable system")
     ''')
     lua = new_lua(pre="LoadTrigger = {}")       # class there, function gone
-    run(lua, 'eq(#LISTENERS, 1, "listeners"); eq(LoadTrigger.toggleLoading, nil, "toggleLoading")')
+    run(lua, 'eq(#LISTENERS, 1, "MOD-023 listeners"); eq(LoadTrigger.toggleLoading, nil, "MOD-023 toggleLoading"); ok(logHas("[SiloLoadFilter] LoadTrigger.toggleLoading not available, filter disabled"), "MOD-023 log line")')
 
 
 @test
@@ -357,9 +364,9 @@ def missing_prices_sub_tab_disables_the_tab_without_error():
     for pre in ("InGameMenuStatisticsFrame.SUB_CATEGORY = nil", "InGameMenuStatisticsFrame.SUB_CATEGORY = {VEHICLES = 2}"):
         lua = new_lua(pre="GAME_OPEN = InGameMenuStatisticsFrame.onFrameOpen; " + pre)
         run(lua, r'''
-        ok(logHas("InGameMenuStatisticsFrame.SUB_CATEGORY.PRICES not available, tab disabled"), "no log line for the missing sub-tab")
-        ok(#LISTENERS == 1 and LISTENERS[1] == SiloLoadFilter, "only the load filter listens")
-        ok(InGameMenuStatisticsFrame.onFrameOpen == GAME_OPEN and not InGameMenuStatisticsFrame.sptHooksInstalled, "frame hooked anyway")
+        ok(logHas("[FarmInventory] InGameMenuStatisticsFrame.SUB_CATEGORY.PRICES not available, tab disabled"), "MOD-021 no log line for the missing sub-tab")
+        ok(#LISTENERS == 1 and LISTENERS[1] == SiloLoadFilter, "MOD-021 only the load filter listens")
+        ok(InGameMenuStatisticsFrame.onFrameOpen == GAME_OPEN and not InGameMenuStatisticsFrame.sptHooksInstalled, "MOD-021 frame hooked anyway")
         standardFarm()
         eq(#FarmInventory.getOwnLocations(1), 6, "locations")
         ''')
@@ -369,12 +376,12 @@ def missing_prices_sub_tab_disables_the_tab_without_error():
 def missing_list_function_is_logged_and_the_rest_still_hooks():
     lua = new_lua(pre="InGameMenuStatisticsFrame.populateCellForItemInSection = nil; InGameMenuStatisticsFrame.onFrameOpen = nil")
     run(lua, r'''
-    ok(logHas("InGameMenuStatisticsFrame.populateCellForItemInSection not found"), "missing function not logged")
-    eq(InGameMenuStatisticsFrame.populateCellForItemInSection, nil, "populateCellForItemInSection")
+    ok(logHas("[FarmInventory] InGameMenuStatisticsFrame.populateCellForItemInSection not found, PRODUCTIONS section may not show"), "MOD-022 missing function not logged")
+    eq(InGameMenuStatisticsFrame.populateCellForItemInSection, nil, "MOD-022 populateCellForItemInSection")
     standardFarm()
     local frame = openInventory()        -- onFrameOpen did not exist in the "game": the appended hook still runs
-    ok(frame.sptTab ~= nil and frame.sptActive, "tab not set up")
-    eq(frame:getNumberOfSections(frame.productList), 6, "sections")
+    ok(frame.sptTab ~= nil and frame.sptActive, "MOD-022 tab not set up")
+    eq(frame:getNumberOfSections(frame.productList), 6, "MOD-022 sections")
     ''')
 
 
@@ -385,24 +392,24 @@ def hooks_only_act_between_loadMap_and_deleteMap():
     standardFarm()
     local frame = newFrame()
     frame:onFrameOpen(); frame:update(16); frame:updateAcceptedFillTypes(); frame:onFrameClose()
-    eq(frame.sptTab, nil, "tab before loadMap")
-    eq(frame:getNumberOfSections(frame.productList), 2, "sections before loadMap")
-    eq(calls("game.onFrameOpen") + calls("game.update") + calls("game.updateAcceptedFillTypes") + calls("game.onFrameClose"), 4, "game functions run")
+    eq(frame.sptTab, nil, "TAB-030 tab before loadMap")
+    eq(frame:getNumberOfSections(frame.productList), 2, "TAB-030 sections before loadMap")
+    eq(calls("game.onFrameOpen") + calls("game.update") + calls("game.updateAcceptedFillTypes") + calls("game.onFrameClose"), 4, "TAB-030 game functions run")
 
     fire("loadMap", "map")
-    ok(InGameMenuStatisticsFrame.sptHandler == FarmInventory and LoadTrigger.sltHandler == SiloLoadFilter, "handlers after loadMap")
-    eq(FarmInventory.texts.label, "INVENTORY", "tab label")
-    eq(FarmInventory.texts.kinds.feedingRobot, "FEEDING ROBOT", "kind text")
+    ok(InGameMenuStatisticsFrame.sptHandler == FarmInventory and LoadTrigger.sltHandler == SiloLoadFilter, "TAB-030 LOAD-012 handlers after loadMap")
+    eq(FarmInventory.texts.label, "INVENTORY", "MOD-010 tab label")
+    eq(FarmInventory.texts.kinds.feedingRobot, "FEEDING ROBOT", "MOD-010 kind text")
     frame:onFrameOpen()
-    ok(frame.sptTab ~= nil, "no tab after loadMap")
+    ok(frame.sptTab ~= nil, "TAB-001 no tab after loadMap")
 
     g_inGameMenu = {pageStatistics = frame}
     fire("deleteMap")
-    ok(InGameMenuStatisticsFrame.sptHandler == nil and LoadTrigger.sltHandler == nil, "handlers after deleteMap")
-    eq(frame.sptTab, nil, "tab after deleteMap")
+    ok(InGameMenuStatisticsFrame.sptHandler == nil and LoadTrigger.sltHandler == nil, "TAB-030 LOAD-012 handlers after deleteMap")
+    eq(frame.sptTab, nil, "TAB-032 tab after deleteMap")
     frame:onFrameOpen()
-    eq(frame.sptTab, nil, "tab set up by a stale hook")
-    eq(frame:getTitleForSectionHeader(frame.productList, 1), "GAME SECTION 1", "title after deleteMap")
+    eq(frame.sptTab, nil, "TAB-030 tab set up by a stale hook")
+    eq(frame:getTitleForSectionHeader(frame.productList, 1), "GAME SECTION 1", "TAB-030 title after deleteMap")
     ''')
 
 
@@ -410,12 +417,12 @@ def hooks_only_act_between_loadMap_and_deleteMap():
 @test
 def is_liquid_by_category_then_by_name():
     run(new_lua(), r'''
-    ok(FarmInventory.isLiquid(FT.MILK), "MILK is in the LIQUID category")
-    ok(FarmInventory.isLiquid(FT.WATER), "WATER is a liquid by name")
-    ok(not FarmInventory.isLiquid(FT.WHEAT), "WHEAT is not a liquid")
-    ok(not FarmInventory.isLiquid(999), "an unknown fill type is not a liquid")
+    ok(FarmInventory.isLiquid(FT.MILK), "STOCK-014 MILK is in the LIQUID category")
+    ok(FarmInventory.isLiquid(FT.WATER), "STOCK-014 WATER is a liquid by name")
+    ok(not FarmInventory.isLiquid(FT.WHEAT), "STOCK-014 WHEAT is not a liquid")
+    ok(not FarmInventory.isLiquid(999), "STOCK-014 an unknown fill type is not a liquid")
     g_fillTypeManager.categoryNameToFillTypes = nil       -- map without categories
-    ok(FarmInventory.isLiquid(FT.MILK) and not FarmInventory.isLiquid(FT.HAY), "name fallback without categories")
+    ok(FarmInventory.isLiquid(FT.MILK) and not FarmInventory.isLiquid(FT.HAY), "STOCK-014 name fallback without categories")
     ''')
 
 
@@ -424,16 +431,16 @@ def locations_come_in_list_order_with_summed_levels():
     run(new_lua(), r'''
     standardFarm()
     local locations = FarmInventory.getOwnLocations(1)
-    eq(names(locations), "silo:Farm Silo, silo:Milk Tank, feedingRobot:Cow Barn, bunkerSilo:Bunker, production:Mill, animals:Cow Barn", "order")
+    eq(names(locations), "silo:Farm Silo, silo:Milk Tank, feedingRobot:Cow Barn, bunkerSilo:Bunker, production:Mill, animals:Cow Barn", "STOCK-060 STOCK-003 STOCK-013 order")
     local silo = locations[1]
-    eq(silo.levels[FT.WHEAT], 1000, "wheat over two storages")
-    eq(silo.levels[FT.BARLEY], 0.4, "barley residue")
-    eq(silo.levels[FT.CANOLA], nil, "an empty fill type")
-    eq(silo.key, SILO_KEY, "location key (map, xml, rounded x and z)")
-    eq(names(FarmInventory.getOwnLocations(2)), "silo:Neighbour Silo", "the other farm")
-    eq(#FarmInventory.getOwnLocations(nil), 0, "no farm id")
+    eq(silo.levels[FT.WHEAT], 1000, "STOCK-010 STOCK-005 wheat over two storages")
+    eq(silo.levels[FT.BARLEY], 0.4, "STOCK-005 barley residue")
+    eq(silo.levels[FT.CANOLA], nil, "STOCK-005 an empty fill type")
+    eq(silo.key, SILO_KEY, "STOCK-070 location key (map, xml, rounded x and z)")
+    eq(names(FarmInventory.getOwnLocations(2)), "silo:Neighbor Silo", "STOCK-001 the other farm")
+    eq(#FarmInventory.getOwnLocations(nil), 0, "STOCK-001 no farm id")
     -- a placeable without a node still gets a key
-    eq(FarmInventory.getPlaceableKey({configFileName = "a.xml"}), "MapUS|a.xml|0|0", "key without a root node")
+    eq(FarmInventory.getPlaceableKey({configFileName = "a.xml"}), "MapUS|a.xml|0|0", "STOCK-070 key without a root node")
     ''')
 
 
@@ -446,8 +453,8 @@ def bunker_silo_fill_type_follows_its_state():
         [BunkerSilo.STATE_FERMENTED] = FT.SILAGE, [BunkerSilo.STATE_DRAIN] = FT.SILAGE}) do
         bunker.state = state
         local levels = FarmInventory.getOwnLocations(1)[1].levels
-        eq(levels[expected], 3000, "level in state " .. state)
-        eq(next(levels, next(levels)), nil, "only one fill type in state " .. state)
+        eq(levels[expected], 3000, "STOCK-020 level in state " .. state)
+        eq(next(levels, next(levels)), nil, "STOCK-020 only one fill type in state " .. state)
     end
     ''')
 
@@ -458,10 +465,10 @@ def production_lists_only_its_outputs():
     local point = {storage = storage({[FT.WHEAT] = 200, [FT.FLOUR] = 50}), outputFillTypeIds = {[FT.FLOUR] = true}}
     placeable({name = "Mill", spec_productionPoint = {productionPoint = point}})
     local levels = FarmInventory.getOwnLocations(1)[1].levels
-    eq(levels[FT.FLOUR], 50, "output"); eq(levels[FT.WHEAT], nil, "input")
+    eq(levels[FT.FLOUR], 50, "STOCK-030 output"); eq(levels[FT.WHEAT], nil, "STOCK-030 input")
     point.outputFillTypeIds = nil        -- field gone after a game patch: everything shows
     levels = FarmInventory.getOwnLocations(1)[1].levels
-    eq(levels[FT.FLOUR], 50, "output without the list"); eq(levels[FT.WHEAT], 200, "input without the list")
+    eq(levels[FT.FLOUR], 50, "STOCK-030 output without the list"); eq(levels[FT.WHEAT], 200, "STOCK-030 input without the list")
     ''')
 
 
@@ -475,10 +482,10 @@ def silo_extension_counts_toward_its_silo():
     placeable({name = "Lonely Extension", spec_siloExtension = {storage = {fillLevels = {[FT.BARLEY] = 5}}}})
     placeable({name = "Water Extension", spec_siloExtension = {storage = {fillLevels = {[FT.WATER] = 30}, loadingStations = {[{}] = true}}}})
     local locations = FarmInventory.getOwnLocations(1)
-    eq(names(locations), "silo:Farm Silo, silo:Lonely Extension, silo:Water Extension", "locations (liquid one last)")
-    eq(locations[1].levels[FT.WHEAT], 150, "wheat of silo and extension")
-    eq(locations[1].levels[FT.CANOLA], 7, "canola only in the extension")
-    eq(locations[2].levels[FT.BARLEY], 5, "unconnected extension")
+    eq(names(locations), "silo:Farm Silo, silo:Lonely Extension, silo:Water Extension", "STOCK-011 STOCK-012 STOCK-013 locations (liquid one last)")
+    eq(locations[1].levels[FT.WHEAT], 150, "STOCK-011 wheat of silo and extension")
+    eq(locations[1].levels[FT.CANOLA], 7, "STOCK-011 canola only in the extension")
+    eq(locations[2].levels[FT.BARLEY], 5, "STOCK-012 unconnected extension")
     ''')
 
 
@@ -492,9 +499,9 @@ def silo_with_only_one_station_still_takes_its_extension():
     placeable({name = "Extension B", spec_siloExtension = {storage = {fillLevels = {[FT.BARLEY] = 5}, loadingStations = {[load] = load}}}})
     placeable({name = "Bare Silo", spec_silo = {storages = {storage({[FT.CANOLA] = 1})}}})      -- no station at all
     local locations = FarmInventory.getOwnLocations(1)
-    eq(names(locations), "silo:Unload Silo, silo:Load Silo, silo:Bare Silo", "locations")
-    eq(locations[1].levels[FT.WHEAT], 150, "wheat of the silo without a loading station and its extension")
-    eq(locations[2].levels[FT.BARLEY], 15, "barley of the silo without an unloading station and its extension")
+    eq(names(locations), "silo:Unload Silo, silo:Load Silo, silo:Bare Silo", "STOCK-011 locations")
+    eq(locations[1].levels[FT.WHEAT], 150, "STOCK-011 wheat of the silo without a loading station and its extension")
+    eq(locations[2].levels[FT.BARLEY], 15, "STOCK-011 barley of the silo without an unloading station and its extension")
     ''')
 
 
@@ -513,20 +520,21 @@ def feeding_robot_rows_from_every_known_field_layout():
     local rows = FarmInventory.getFeedingRobotRows({spec_husbandryFeedingRobot = {feedingRobot = robot}})
     local out = {}
     for _, row in ipairs(rows) do out[#out + 1] = string.format("%d:%d/%d", row.fillTypeIndex, row.level, row.capacity) end
-    eq(table.concat(out, " "), string.format("%d:1/10 %d:2/0 %d:0/30 %d:4/40 %d:6/60", FT.CHAFF, FT.SILAGE, FT.WATER, FT.MILK, FT.TMR), "rows")
+    eq(table.concat(out, " "), string.format("%d:1/10 %d:2/0 %d:0/30 %d:4/40 %d:6/60", FT.CHAFF, FT.SILAGE, FT.WATER, FT.MILK, FT.TMR), "STOCK-040 STOCK-041 STOCK-042 rows")
     local dumps = 0
     for _, line in ipairs(LOG) do if line:find("feeding robot bin without a known fill type", 1, true) then dumps = dumps + 1 end end
-    eq(dumps, 1, "unknown bins are logged once")
-    ok(logHas("someNewField=boolean"), "the unknown bin's fields are in the log")
+    eq(dumps, 1, "STOCK-042 unknown bins are logged once")
+    ok(logHas("[FarmInventory] feeding robot bin without a known fill type, fields: "), "STOCK-042 log line")
+    ok(logHas("someNewField=boolean"), "STOCK-042 the unknown bin's fields are in the log")
 
     -- FS25_PigBarnWithRobot keeps its hoppers in its own spec, which wins over the robot's bins
     rows = FarmInventory.getFeedingRobotRows({spec_husbandryFeedingRobot = {feedingRobot = robot},
         ["spec_FS25_PigBarnWithRobot.pigFeedRobot"] = {groups = {{hopper = {marker = "HAY"}, fillLevel = 5, capacity = 50}, {foodFillType = FT.TMR}, {}}}})
-    eq(#rows, 2, "pig barn rows")
-    eq(rows[1].fillTypeIndex, FT.HAY, "hopper marker"); eq(rows[1].level, 5, "hopper level"); eq(rows[2].fillTypeIndex, FT.TMR, "food fill type")
+    eq(#rows, 2, "STOCK-043 pig barn rows")
+    eq(rows[1].fillTypeIndex, FT.HAY, "STOCK-043 hopper marker"); eq(rows[1].level, 5, "STOCK-043 hopper level"); eq(rows[1].capacity, 50, "STOCK-043 hopper capacity"); eq(rows[2].fillTypeIndex, FT.TMR, "STOCK-043 food fill type")
     -- no robot, or a robot without bins (field renamed by a patch): no rows, no error
-    eq(#FarmInventory.getFeedingRobotRows({}), 0, "no robot")
-    eq(#FarmInventory.getFeedingRobotRows({spec_husbandryFeedingRobot = {feedingRobot = {}}}), 0, "robot without unloadingSpots")
+    eq(#FarmInventory.getFeedingRobotRows({}), 0, "STOCK-044 no robot")
+    eq(#FarmInventory.getFeedingRobotRows({spec_husbandryFeedingRobot = {feedingRobot = {}}}), 0, "STOCK-044 robot without unloadingSpots")
     ''')
 
 
@@ -535,11 +543,11 @@ def own_fill_levels_total_over_all_locations():
     run(new_lua(), r'''
     standardFarm()
     local levels = FarmInventory.getOwnFillLevels(1)
-    eq(levels[FT.WHEAT], 1000, "wheat (the mill's input is not counted)")
-    eq(levels[FT.MILK], 580, "milk in tank and barn")
-    eq(levels[FT.SILAGE], 3000, "silage"); eq(levels[FT.FLOUR], 50, "flour")
-    eq(levels[FT.HAY], 10, "hay in the robot"); eq(levels[FT.TMR], 107103, "tmr in the robot")
-    eq(levels[FT.CHAFF], nil, "chaff"); eq(levels[FT.CANOLA], nil, "canola")
+    eq(levels[FT.WHEAT], 1000, "STOCK-061 wheat (the mill's input is not counted)")
+    eq(levels[FT.MILK], 580, "STOCK-061 milk in tank and barn")
+    eq(levels[FT.SILAGE], 3000, "STOCK-061 silage"); eq(levels[FT.FLOUR], 50, "STOCK-061 flour")
+    eq(levels[FT.HAY], 10, "STOCK-061 hay in the robot"); eq(levels[FT.TMR], 107103, "STOCK-061 tmr in the robot")
+    eq(levels[FT.CHAFF], nil, "STOCK-061 chaff"); eq(levels[FT.CANOLA], nil, "STOCK-061 canola")
     ''')
 
 
@@ -550,14 +558,14 @@ def filter_builds_one_section_per_location():
     standardFarm()
     local frame = newFrame()
     local full = frame.fillTypes
-    eq(FarmInventory.applyFilter(frame), 8, "rows")
+    eq(FarmInventory.applyFilter(frame), 8, "LIST-001 LIST-004 rows")
     -- barley (0.4 l) is under MIN_LEVEL; the robot lists every bin, TMR from the fill type manager
-    eq(sections(frame), "WHEAT / MILK / HAY,SILAGE,TMR / SILAGE / FLOUR / MILK", "sections")
-    eq(names(frame.sptLocations), "silo:Farm Silo, silo:Milk Tank, feedingRobot:Cow Barn, bunkerSilo:Bunker, production:Mill, animals:Cow Barn", "locations")
-    ok(frame.fillTypes[2][1] == full[2][1], "rows are the game's own entries")
-    ok(frame.sptFullFillTypes == full, "full list kept")
-    eq(FarmInventory.applyFilter(frame), 8, "rows when applied twice")
-    ok(frame.sptFullFillTypes == full, "full list kept when applied twice")
+    eq(sections(frame), "WHEAT / MILK / HAY,SILAGE,TMR / SILAGE / FLOUR / MILK", "LIST-001 LIST-002 LIST-004 sections")
+    eq(names(frame.sptLocations), "silo:Farm Silo, silo:Milk Tank, feedingRobot:Cow Barn, bunkerSilo:Bunker, production:Mill, animals:Cow Barn", "LIST-001 locations")
+    ok(frame.fillTypes[2][1] == full[2][1], "LIST-002 rows are the game's own entries")
+    ok(frame.sptFullFillTypes == full, "LIST-006 full list kept")
+    eq(FarmInventory.applyFilter(frame), 8, "LIST-006 rows when applied twice")
+    ok(frame.sptFullFillTypes == full, "LIST-006 full list kept when applied twice")
 
     -- goods keep the game's order; every entry shape the game might use is understood
     g_currentMission.placeableSystem.placeables = {}
@@ -565,13 +573,14 @@ def filter_builds_one_section_per_location():
     frame = newFrame()
     local shapes = {FT.MILK, {fillTypeIndex = FT.CANOLA}, {fillType = FT.WHEAT}, {fillType = {index = FT.HAY}}, {index = FT.BARLEY}, "junk", {}}
     frame.fillTypes = {shapes, {ft("FLOUR")}}
-    eq(FarmInventory.applyFilter(frame), 5, "rows of mixed shapes")
-    eq(#frame.fillTypes, 1, "sections")
-    for i = 1, 4 do ok(frame.fillTypes[1][i] == shapes[i], "row " .. i .. " out of the game's order") end
-    ok(frame.fillTypes[1][5] == ft("FLOUR"), "row from the game's second section")
+    eq(FarmInventory.applyFilter(frame), 5, "LIST-003 rows of mixed shapes")
+    eq(#frame.fillTypes, 1, "LIST-002 sections")
+    for i = 1, 4 do ok(frame.fillTypes[1][i] == shapes[i], "LIST-002 LIST-003 row " .. i .. " out of the game's order") end
+    ok(frame.fillTypes[1][5] == ft("FLOUR"), "LIST-002 row from the game's second section")
 
     frame = newFrame(); frame.fillTypes = nil
-    eq(FarmInventory.applyFilter(frame), 0, "no list data")
+    eq(FarmInventory.applyFilter(frame), 0, "LIST-005 no list data")
+    ok(frame.fillTypes == nil and frame.sptFilteredFillTypes == nil and frame.sptFullFillTypes == nil, "LIST-005 nothing swapped")
     ''')
 
 
@@ -580,23 +589,23 @@ def hidden_locations_are_left_out_saved_and_loaded():
     run(new_lua(), r'''
     standardFarm()
     fire("loadMap", "map")
-    eq(next(FarmInventory.hidden), nil, "hidden list without a file")
+    eq(next(FarmInventory.hidden), nil, "HIDE-021 hidden list without a file")
     local barnKey = FarmInventory.getOwnLocations(1)[3].key
     FarmInventory.hidden[SILO_KEY] = true
     FarmInventory.hidden[barnKey] = true       -- hides the robot and the animals of the barn
     local frame = newFrame()
-    eq(FarmInventory.applyFilter(frame), 3, "rows with hidden locations")
-    eq(sections(frame), "MILK / SILAGE / FLOUR", "sections")
-    eq(frame.sptHiddenCount, 3, "hidden count")
+    eq(FarmInventory.applyFilter(frame), 3, "HIDE-002 HIDE-003 rows with hidden locations")
+    eq(sections(frame), "MILK / SILAGE / FLOUR", "HIDE-002 HIDE-003 sections")
+    eq(frame.sptHiddenCount, 3, "HIDE-002 hidden count")
     frame.sptShowHidden = true
-    eq(FarmInventory.applyFilter(frame), 8, "rows with SHOW HIDDEN")
+    eq(FarmInventory.applyFilter(frame), 8, "HIDE-003 rows with SHOW HIDDEN")
 
     FarmInventory.saveHidden()
-    eq(table.concat(XML_STORE[HIDDEN_XML], ";"), barnKey .. ";" .. SILO_KEY, "saved keys, sorted")
+    eq(table.concat(XML_STORE[HIDDEN_XML], ";"), barnKey .. ";" .. SILO_KEY, "HIDE-020 saved keys, sorted")
     FarmInventory.hidden = nil
     FarmInventory.loadHidden()
-    ok(FarmInventory.hidden[SILO_KEY] and FarmInventory.hidden[barnKey], "keys not read back")
-    ok(FarmInventory.isHidden({key = SILO_KEY}) and not FarmInventory.isHidden({key = "x"}) and not FarmInventory.isHidden({}), "isHidden")
+    ok(FarmInventory.hidden[SILO_KEY] and FarmInventory.hidden[barnKey], "HIDE-021 keys not read back")
+    ok(FarmInventory.isHidden({key = SILO_KEY}) and not FarmInventory.isHidden({key = "x"}) and not FarmInventory.isHidden({}), "HIDE-002 isHidden")
     ''')
 
 
@@ -607,25 +616,25 @@ def list_data_source_serves_the_filtered_list_only_for_the_product_list():
     local frame = openInventory()
     local list = frame.productList
     FarmInventory.hidden[SILO_KEY] = true; frame.sptShowHidden = true
-    eq(frame:getNumberOfSections(list), 6, "sections")
-    eq(frame:getNumberOfItemsInSection(list, 3), 3, "robot bins")
-    eq(frame:getNumberOfItemsInSection(list, 7), 0, "items of a section that isn't there")
-    eq(frame:getTitleForSectionHeader(list, 1), "SILO  |  Farm Silo  (HIDDEN)", "hidden silo title")
-    eq(frame:getTitleForSectionHeader(list, 3), "FEEDING ROBOT  |  Cow Barn", "robot title")
-    eq(frame:getTitleForSectionHeader(list, 4), "BUNKER SILO  |  Bunker", "bunker title")
-    eq(frame:getTitleForSectionHeader(list, 5), "PRODUCTION  |  Mill", "production title")
-    eq(frame:getTitleForSectionHeader(list, 6), "ANIMALS  |  Cow Barn", "animals title")
-    eq(calls("game.getNumberOfSections") + calls("game.getNumberOfItemsInSection") + calls("game.getTitleForSectionHeader"), 0, "game functions used")
+    eq(frame:getNumberOfSections(list), 6, "LIST-030 sections")
+    eq(frame:getNumberOfItemsInSection(list, 3), 3, "LIST-030 LIST-004 robot bins")
+    eq(frame:getNumberOfItemsInSection(list, 7), 0, "LIST-031 items of a section that isn't there")
+    eq(frame:getTitleForSectionHeader(list, 1), "SILO  |  Farm Silo  (HIDDEN)", "LIST-010 HIDE-003 hidden silo title")
+    eq(frame:getTitleForSectionHeader(list, 3), "FEEDING ROBOT  |  Cow Barn", "LIST-010 robot title")
+    eq(frame:getTitleForSectionHeader(list, 4), "BUNKER SILO  |  Bunker", "LIST-010 bunker title")
+    eq(frame:getTitleForSectionHeader(list, 5), "PRODUCTION  |  Mill", "LIST-010 production title")
+    eq(frame:getTitleForSectionHeader(list, 6), "ANIMALS  |  Cow Barn", "LIST-010 animals title")
+    eq(calls("game.getNumberOfSections") + calls("game.getNumberOfItemsInSection") + calls("game.getTitleForSectionHeader"), 0, "LIST-030 game functions used")
 
     -- another list (the stations' price list) and station mode go to the game
-    eq(frame:getTitleForSectionHeader(frame.priceList, 1), "GAME SECTION 1", "other list")
+    eq(frame:getTitleForSectionHeader(frame.priceList, 1), "GAME SECTION 1", "LIST-030 other list")
     frame.sellingStationMode = true
-    eq(frame:getTitleForSectionHeader(list, 1), "GAME SECTION 1", "station mode")
+    eq(frame:getTitleForSectionHeader(list, 1), "GAME SECTION 1", "LIST-030 station mode")
     frame.sellingStationMode = false
     -- so does a list the game rebuilt behind the mod's back
     table.insert(frame.fillTypes[1], ft("HAY"))
-    eq(frame:getTitleForSectionHeader(list, 1), "GAME SECTION 1", "list changed by the game")
-    eq(frame:getNumberOfItemsInSection(list, 1), 2, "items from the game")
+    eq(frame:getTitleForSectionHeader(list, 1), "GAME SECTION 1", "LIST-030 list changed by the game")
+    eq(frame:getNumberOfItemsInSection(list, 1), 2, "LIST-030 items from the game")
     ''')
 
 
@@ -639,17 +648,17 @@ def cell_amount_found_by_attribute_name():
     local cell = el({elements = {name, price, level}})
     cell.attributes = {fillLevel = level, storage = el()}     -- "storage" exists but is no text element
     cell.getAttribute = function(self, attribute) return self.attributes[attribute] end
-    eq(frame:populateCellForItemInSection(frame.productList, 2, 1, cell), "gameResult", "result of the game's function")
-    eq(level.text, "500 l", "amount in the milk tank")
-    eq(price.text, "1,200", "price"); eq(name.text, "Milk", "name")
+    eq(frame:populateCellForItemInSection(frame.productList, 2, 1, cell), "gameResult", "LIST-023 result of the game's function")
+    eq(level.text, "500 l", "LIST-020 LIST-021 amount in the milk tank")
+    eq(price.text, "1,200", "LIST-020 price"); eq(name.text, "Milk", "LIST-020 name")
     -- the same good in another location shows that location's amount
     frame:populateCellForItemInSection(frame.productList, 6, 1, cell)
-    eq(level.text, "80 l", "amount in the barn")
-    eq(calls("game.populateCell"), 2, "game's populate calls")
+    eq(level.text, "80 l", "LIST-020 amount in the barn")
+    eq(calls("game.populateCell"), 2, "LIST-023 game's populate calls")
     -- other list, missing cell or a row that isn't there: only the game's function runs
-    eq(frame:populateCellForItemInSection(frame.priceList, 1, 1, cell), "gameResult", "other list")
-    eq(frame:populateCellForItemInSection(frame.productList, 1, 1, nil), "gameResult", "no cell")
-    eq(frame:populateCellForItemInSection(frame.productList, 1, 9, cell), "gameResult", "row out of range")
+    eq(frame:populateCellForItemInSection(frame.priceList, 1, 1, cell), "gameResult", "LIST-030 other list")
+    eq(frame:populateCellForItemInSection(frame.productList, 1, 1, nil), "gameResult", "LIST-030 no cell")
+    eq(frame:populateCellForItemInSection(frame.productList, 1, 9, cell), "gameResult", "LIST-023 row out of range")
     eq(level.text, "80 l", "amount untouched")
     ''')
 
@@ -664,16 +673,16 @@ def cell_amount_found_by_scanning_the_element_tree():
     local cell = el({elements = {el({name = "icon"}), el({elements = {name, label}}), el({elements = {el({elements = {level}}), price}})}})
     cell.getAttribute = function() return nil end
     frame:populateCellForItemInSection(frame.productList, 1, 1, cell)
-    eq(level.text, "1,000 l", "amount"); eq(price.text, "950", "price"); eq(label.text, "in stock", "label"); eq(name.text, "Wheat", "name")
-    ok(cell.sptStorageText == level, "amount element cached on the cell")
+    eq(level.text, "1,000 l", "LIST-021 amount"); eq(price.text, "950", "LIST-021 price"); eq(label.text, "in stock", "LIST-021 label"); eq(name.text, "Wheat", "LIST-021 name")
+    ok(cell.sptStorageText == level, "LIST-021 amount element cached on the cell")
     -- the cell is reused for another row: the cached element is written even though it now holds other text
     price.text = "-"
     frame:populateCellForItemInSection(frame.productList, 5, 1, cell)
-    eq(level.text, "50 l", "flour in the mill"); eq(price.text, "-", "price of the reused cell")
+    eq(level.text, "50 l", "LIST-021 flour in the mill"); eq(price.text, "-", "LIST-021 price of the reused cell")
     -- a cell without any matching text: nothing is written, no error
     local plain = el({elements = {txt("Wheat"), txt("in stock")}})
-    eq(frame:populateCellForItemInSection(frame.productList, 1, 1, plain), "gameResult", "plain cell")
-    eq(plain.elements[2].text, "in stock", "plain cell text")
+    eq(frame:populateCellForItemInSection(frame.productList, 1, 1, plain), "gameResult", "LIST-021 plain cell")
+    eq(plain.elements[2].text, "in stock", "LIST-021 plain cell text")
     ''')
 
 
@@ -688,14 +697,14 @@ def feeding_robot_cell_shows_level_and_capacity_without_prices():
     end
     local cell = cellFor("Hay")
     frame:populateCellForItemInSection(frame.productList, 3, 1, cell)
-    eq(cell.elements[1].text, "Hay", "name"); eq(cell.elements[2].text, "10 / 100 l", "amount")
-    eq(cell.elements[3].text, "", "price"); eq(cell.elements[4].elements[1].text, "", "nested price text")
+    eq(cell.elements[1].text, "Hay", "LIST-022 name"); eq(cell.elements[2].text, "10 / 100 l", "LIST-022 amount")
+    eq(cell.elements[3].text, "", "LIST-022 price"); eq(cell.elements[4].elements[1].text, "", "LIST-022 nested price text")
     cell = cellFor("Silage")
     frame:populateCellForItemInSection(frame.productList, 3, 2, cell)
-    eq(cell.elements[2].text, "0 / 200 l", "empty bin")
+    eq(cell.elements[2].text, "0 / 200 l", "LIST-022 empty bin")
     cell = cellFor("Tmr")                    -- a feed the price list doesn't have
     frame:populateCellForItemInSection(frame.productList, 3, 3, cell)
-    eq(cell.elements[2].text, "107,103 / 120,000 l", "third bin"); eq(cell.elements[1].text, "Tmr", "name of the third bin")
+    eq(cell.elements[2].text, "107,103 / 120,000 l", "LIST-004 LIST-022 third bin"); eq(cell.elements[1].text, "Tmr", "LIST-022 name of the third bin")
     ''')
 
 
@@ -708,21 +717,21 @@ def robot_bin_with_a_fill_type_the_game_does_not_know_is_left_out():
         {fillType = FT.HAY, fillLevel = 3, capacity = 30}, {fillType = FT.TMR, fillLevel = 4, capacity = 40}}}}})
     local frame = openInventory()
     local list = frame.productList
-    eq(sections(frame), "SILAGE,HAY,TMR", "rows")
-    eq(frame:getNumberOfItemsInSection(list, 1), 3, "rows served")
-    eq(#frame.sptLocations[1].rows, 3, "bins kept in step with the rows")
+    eq(sections(frame), "SILAGE,HAY,TMR", "LIST-004 rows")
+    eq(frame:getNumberOfItemsInSection(list, 1), 3, "LIST-004 rows served")
+    eq(#frame.sptLocations[1].rows, 3, "LIST-004 bins kept in step with the rows")
     -- every row shows its own bin
     for index, expected in ipairs({"1 / 10 l", "3 / 30 l", "4 / 40 l"}) do
         local cell = el({elements = {txt(frame.fillTypes[1][index].title), txt("-"), txt("450")}})
         frame:populateCellForItemInSection(list, 1, index, cell)
-        eq(cell.elements[2].text, expected, "amount of row " .. index)
-        eq(cell.elements[3].text, "", "price of row " .. index)
+        eq(cell.elements[2].text, expected, "LIST-004 amount of row " .. index)
+        eq(cell.elements[3].text, "", "LIST-004 price of row " .. index)
     end
     -- a robot with only unknown bins has no section
     g_currentMission.placeableSystem.placeables = {}
     placeable({name = "Barn", spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {{fillType = 77, fillLevel = 2, capacity = 20}}}}})
     FarmInventory.refresh(frame)
-    eq(#frame.fillTypes, 0, "sections with only an unknown bin")
+    eq(#frame.fillTypes, 0, "LIST-004 sections with only an unknown bin")
     ''')
 
 
@@ -737,41 +746,41 @@ def setup_adds_one_inventory_tab_next_to_prices():
     local gameClick = pricesTab.onClickCallback
     frame:onFrameOpen()
     local tab = frame.sptTab
-    eq(#frame.subCategoryBox.elements, 3, "tabs in the box")
-    ok(tab ~= pricesTab and tab.parent == frame.subCategoryBox and frame.subCategoryBox.elements[3] == tab, "tab is a clone in the tab box")
-    eq(tab.text, "INVENTORY", "tab text"); eq(pricesTab.text, "PRICES", "PRICES tab text")
+    eq(#frame.subCategoryBox.elements, 3, "TAB-001 tabs in the box")
+    ok(tab ~= pricesTab and tab.parent == frame.subCategoryBox and frame.subCategoryBox.elements[3] == tab, "TAB-001 tab is a clone in the tab box")
+    eq(tab.text, "INVENTORY", "TAB-001 tab text"); eq(pricesTab.text, "PRICES", "TAB-001 PRICES tab text")
     -- icon 0.005 + text 9 * 0.02 + 0.001 + extra 0.01
-    ok(math.abs(tab.size[1] - 0.196) < 1e-9, "tab width " .. tab.size[1])
-    ok(math.abs(tab:getDescendantByName("background").size[1] - 0.196) < 1e-9, "background width")
-    eq(pricesTab.size[1], 0.1, "PRICES tab width")
-    ok(calls("invalidateLayout") >= 1, "tab box layout not invalidated")
-    ok(pricesTab.getIsSelected() and not tab.getIsSelected(), "PRICES selected at first")
+    ok(math.abs(tab.size[1] - 0.196) < 1e-9, "TAB-002 tab width " .. tab.size[1])
+    ok(math.abs(tab:getDescendantByName("background").size[1] - 0.196) < 1e-9, "TAB-002 background width")
+    eq(pricesTab.size[1], 0.1, "TAB-002 PRICES tab width")
+    ok(calls("invalidateLayout") >= 1, "TAB-006 tab box layout not invalidated")
+    ok(pricesTab.getIsSelected() and not tab.getIsSelected(), "TAB-003 PRICES selected at first")
 
     frame:onFrameOpen(); frame:onFrameOpen()
-    eq(#frame.subCategoryBox.elements, 3, "tabs after opening the menu again")
+    eq(#frame.subCategoryBox.elements, 3, "TAB-001 tabs after opening the menu again")
 
     tab.onClickCallback()
-    ok(frame.sptActive and tab.getIsSelected() and not pricesTab.getIsSelected(), "INVENTORY selected after a click")
-    ok(tab:getDescendantByName("background").getIsSelected() and not pricesTab:getDescendantByName("background").getIsSelected(), "tab backgrounds")
+    ok(frame.sptActive and tab.getIsSelected() and not pricesTab.getIsSelected(), "TAB-003 INVENTORY selected after a click")
+    ok(tab:getDescendantByName("background").getIsSelected() and not pricesTab:getDescendantByName("background").getIsSelected(), "TAB-003 tab backgrounds")
     frame.subCategoryPaging:setState(2)
-    ok(not tab.getIsSelected() and not pricesTab.getIsSelected(), "neither selected on another sub-tab")
+    ok(not tab.getIsSelected() and not pricesTab.getIsSelected(), "TAB-003 neither selected on another sub-tab")
 
     -- teardown puts the PRICES tab back exactly and removes the clone
     FarmInventory.teardown(frame)
-    ok(pricesTab.onClickCallback == gameClick, "PRICES click handler not restored")
-    eq(rawget(pricesTab, "getIsSelected"), nil, "PRICES getIsSelected")
-    eq(rawget(pricesTab:getDescendantByName("background"), "getIsSelected"), nil, "PRICES background getIsSelected")
-    ok(tab.deleted and frame.sptTab == nil and #frame.subCategoryBox.elements == 2, "clone not deleted")
+    ok(pricesTab.onClickCallback == gameClick, "TAB-032 PRICES click handler not restored")
+    eq(rawget(pricesTab, "getIsSelected"), nil, "TAB-032 PRICES getIsSelected")
+    eq(rawget(pricesTab:getDescendantByName("background"), "getIsSelected"), nil, "TAB-032 PRICES background getIsSelected")
+    ok(tab.deleted and frame.sptTab == nil and #frame.subCategoryBox.elements == 2, "TAB-032 clone not deleted")
 
     -- a frame without the expected fields (changed by a patch) is left alone
     for _, field in ipairs({"subCategoryTabs", "subCategoryPaging"}) do
         local other = newFrame(); other[field] = nil
         other:onFrameOpen()
-        eq(other.sptTab, nil, "tab without " .. field)
+        eq(other.sptTab, nil, "TAB-004 tab without " .. field)
     end
     local other = newFrame(); other.subCategoryTabs = {}
     other:onFrameOpen()
-    eq(other.sptTab, nil, "tab without a PRICES tab")
+    eq(other.sptTab, nil, "TAB-004 tab without a PRICES tab")
     ''')
 
 
@@ -785,27 +794,27 @@ def activate_swaps_the_list_and_prices_click_restores_it():
     frame:onFrameOpen()
     list.selectedSectionIndex, list.selectedIndex = 2, 1          -- MILK
     frame.sptTab.onClickCallback()
-    eq(calls("game.pricesClick"), 1, "the game's PRICES handler ran")
-    eq(sections(frame), "WHEAT / MILK / HAY,SILAGE,TMR / SILAGE / FLOUR / MILK", "sections")
-    eq(frame.categoryHeaderText.text, "INVENTORY", "header")
-    eq(calls("reloadData"), 1, "list reloads")
-    eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "2.1", "MILK still selected (first place it is kept)")
-    ok(frame.priceList.visible and not frame.noSellpointsText.visible, "empty state shown with goods in stock")
+    eq(calls("game.pricesClick"), 1, "TAB-010 the game's PRICES handler ran")
+    eq(sections(frame), "WHEAT / MILK / HAY,SILAGE,TMR / SILAGE / FLOUR / MILK", "TAB-010 sections")
+    eq(frame.categoryHeaderText.text, "INVENTORY", "TAB-010 header")
+    eq(calls("reloadData"), 1, "LIST-033 list reloads")
+    eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "2.1", "LIST-033 MILK still selected (first place it is kept)")
+    ok(frame.priceList.visible and not frame.noSellpointsText.visible, "LIST-040 empty state shown with goods in stock")
 
     list.selectedSectionIndex, list.selectedIndex = 5, 1          -- FLOUR in the mill
     frame.subCategoryTabs[1].onClickCallback(frame, frame.subCategoryTabs[1])
-    ok(not frame.sptActive and frame.fillTypes == full, "full list not restored")
-    eq(frame.sptFilteredFillTypes, nil, "filter state"); eq(frame.sptLocations, nil, "locations state")
-    eq(calls("game.pricesClick"), 2, "the game's PRICES handler ran again")
-    eq(frame.categoryHeaderText.text, "PRICES", "header restored")
-    eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "2.5", "FLOUR selected in the full list")
-    eq(frame:getNumberOfSections(list), 2, "sections of the full list")
+    ok(not frame.sptActive and frame.fillTypes == full, "TAB-011 full list not restored")
+    eq(frame.sptFilteredFillTypes, nil, "TAB-011 filter state"); eq(frame.sptLocations, nil, "TAB-011 locations state")
+    eq(calls("game.pricesClick"), 2, "TAB-011 the game's PRICES handler ran again")
+    eq(frame.categoryHeaderText.text, "PRICES", "TAB-011 header restored")
+    eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "2.5", "TAB-011 FLOUR selected in the full list")
+    eq(frame:getNumberOfSections(list), 2, "TAB-011 sections of the full list")
 
     -- leaving station mode first
     frame.sellingStationMode = true
     frame.onButtonChangeSellingStationMode = function(self) self.sellingStationMode = false note("leftStationMode") end
     frame.sptTab.onClickCallback()
-    eq(calls("leftStationMode"), 1, "station mode left"); eq(#frame.fillTypes, 6, "sections after station mode")
+    eq(calls("leftStationMode"), 1, "TAB-010 station mode left"); eq(#frame.fillTypes, 6, "TAB-010 sections after station mode")
     ''')
 
 
@@ -814,25 +823,32 @@ def empty_farm_shows_the_no_goods_text_and_restores_the_page():
     run(new_lua(), r'''
     placeable({name = "Empty Silo", spec_silo = {storages = {storage({[FT.WHEAT] = 0.2})}}})
     local frame = openInventory()
-    eq(#frame.fillTypes, 0, "sections")
-    eq(frame:getNumberOfSections(frame.productList), 0, "sections served")
+    eq(#frame.fillTypes, 0, "LIST-001 sections")
+    eq(frame:getNumberOfSections(frame.productList), 0, "LIST-001 sections served")
     for _, id in ipairs(FarmInventory.EMPTY_STATE_HIDDEN) do
-        ok(frame[id] ~= nil and frame[id].visible == false, id .. " still visible")
+        ok(frame[id] ~= nil and frame[id].visible == false, "LIST-040 " .. id .. " still visible")
     end
-    eq(frame.noSellpointsText.text, TR.ui_sptNoGoods, "no goods text"); eq(frame.noSellpointsText.visible, true, "no goods text visible")
+    eq(frame.noSellpointsText.text, TR.ui_sptNoGoods, "LIST-040 no goods text"); eq(frame.noSellpointsText.visible, true, "LIST-040 no goods text visible")
+    -- in Show Stations the page is the game's even with nothing to list
+    frame.sellingStationMode = true
+    FarmInventory.refresh(frame)
+    ok(frame.priceList.visible and frame.noSellpointsText.text == "No selling stations", "LIST-040 no empty page in Show Stations")
+    frame.sellingStationMode = false
+    FarmInventory.refresh(frame)
+    ok(not frame.priceList.visible and frame.noSellpointsText.text == TR.ui_sptNoGoods, "LIST-040 the empty page is back after Show Stations")
 
     frame.subCategoryTabs[1].onClickCallback(frame, frame.subCategoryTabs[1])
-    ok(frame.priceList.visible and frame.priceListSliderBox.visible and frame.fluctuationsContainer.visible, "page elements not shown again")
-    eq(frame.noFluctuationsText.visible, false, "an element that was hidden before")
-    eq(frame.noSellpointsText.text, "No selling stations", "the game's text"); eq(frame.noSellpointsText.visible, false, "the game's text visibility")
+    ok(frame.priceList.visible and frame.priceListSliderBox.visible and frame.fluctuationsContainer.visible, "LIST-041 page elements not shown again")
+    eq(frame.noFluctuationsText.visible, false, "LIST-041 an element that was hidden before")
+    eq(frame.noSellpointsText.text, "No selling stations", "LIST-041 the game's text"); eq(frame.noSellpointsText.visible, false, "LIST-041 the game's text visibility")
 
     -- a frame that lost some of these elements in a patch
     local bare = newFrame()
     for _, id in ipairs({"priceList", "noSellpointsText", "fluctuationsLayoutBg", "categoryHeaderText"}) do bare[id] = nil end
     bare:onFrameOpen(); bare.sptTab.onClickCallback()
-    ok(bare.sptEmptyShown, "empty state on the bare frame")
+    ok(bare.sptEmptyShown, "LIST-040 empty state on the bare frame")
     bare:onFrameClose()
-    ok(not bare.sptEmptyShown and not bare.sptActive, "bare frame closed")
+    ok(not bare.sptEmptyShown and not bare.sptActive, "LIST-041 bare frame closed")
     ''')
 
 
@@ -846,21 +862,23 @@ def closing_the_menu_restores_silently_and_reloads_on_next_open():
     list.selectedSectionIndex, list.selectedIndex = 4, 1          -- SILAGE in the bunker
     local reloads, selects, dirty = calls("reloadData"), calls("setSelectedItem"), calls("dirty")
     frame:onFrameClose()
-    eq(calls("game.onFrameClose"), 1, "the game's close")
-    ok(not frame.sptActive and #frame.fillTypes == 2, "full list not restored")
-    eq(calls("reloadData"), reloads, "list reloads while closing")
-    eq(calls("setSelectedItem"), selects, "selection events while closing")
-    eq(calls("dirty"), dirty, "button bar updates while closing")
-    eq(#frame.menuButtonInfo[1], 2, "buttons of the PRICES sub-tab")
-    eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "2.3", "SILAGE selected in the full list")
+    eq(calls("game.onFrameClose"), 1, "TAB-031 the game's close")
+    ok(not frame.sptActive and #frame.fillTypes == 2, "TAB-020 full list not restored")
+    eq(calls("reloadData"), reloads, "TAB-020 list reloads while closing")
+    eq(calls("setSelectedItem"), selects, "TAB-020 selection events while closing")
+    eq(calls("dirty"), dirty, "TAB-020 HIDE-013 button bar updates while closing")
+    eq(#frame.menuButtonInfo[1], 2, "HIDE-013 buttons of the PRICES sub-tab")
+    eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "2.3", "TAB-020 SILAGE selected in the full list")
     frame:onFrameClose()                                           -- closing twice is harmless
+    ok(calls("reloadData") == reloads and calls("setSelectedItem") == selects and list.selectedSectionIndex == 2 and list.selectedIndex == 3,
+        "TAB-021 closing with the tab off changed something")
 
     frame:onFrameOpen()
-    eq(calls("reloadData"), reloads + 1, "list reloaded on the next open")
-    eq(frame.sptReloadOnOpen, nil, "reload flag")
-    eq(#frame.subCategoryBox.elements, 3, "tabs")
+    eq(calls("reloadData"), reloads + 1, "TAB-020 list reloaded on the next open")
+    eq(frame.sptReloadOnOpen, nil, "TAB-020 reload flag")
+    eq(#frame.subCategoryBox.elements, 3, "TAB-001 tabs")
     frame:onFrameOpen()
-    eq(calls("reloadData"), reloads + 1, "list reloaded only once")
+    eq(calls("reloadData"), reloads + 1, "TAB-020 list reloaded only once")
     ''')
 
 
@@ -870,26 +888,26 @@ def update_follows_tab_changes_and_lists_rebuilt_by_the_game():
     standardFarm()
     local frame = openInventory()
     frame:update(16)
-    eq(calls("reloadData"), 1, "no reload while nothing changed")
+    eq(calls("reloadData"), 1, "LIST-032 no reload while nothing changed")
 
     -- the game rebuilds its list while the tab is open
     local rebuilt = {{ft("WHEAT")}, {ft("MILK"), ft("FLOUR")}}
     frame.fillTypes = rebuilt
     frame.categoryHeaderText.text = "PRICES"
     frame:update(16)
-    eq(sections(frame), "WHEAT / MILK / HAY,SILAGE,TMR / FLOUR / MILK", "sections after the rebuild")
-    ok(frame.sptFullFillTypes == rebuilt, "the rebuilt list is the full list now")
-    eq(frame.categoryHeaderText.text, "INVENTORY", "header put back")
-    eq(calls("reloadData"), 2, "reload after the rebuild")
+    eq(sections(frame), "WHEAT / MILK / HAY,SILAGE,TMR / FLOUR / MILK", "LIST-032 sections after the rebuild")
+    ok(frame.sptFullFillTypes == rebuilt, "LIST-032 the rebuilt list is the full list now")
+    eq(frame.categoryHeaderText.text, "INVENTORY", "TAB-013 header put back")
+    eq(calls("reloadData"), 2, "LIST-032 reload after the rebuild")
 
     -- another sub-tab (keyboard paging): the tab switches itself off
     frame.subCategoryPaging:setState(2)
     frame.categoryHeaderText.text = "VEHICLES"
     frame:update(16)
-    ok(not frame.sptActive and frame.fillTypes == rebuilt, "not switched off on another sub-tab")
-    eq(frame.categoryHeaderText.text, "VEHICLES", "the other sub-tab's header")
+    ok(not frame.sptActive and frame.fillTypes == rebuilt, "TAB-012 not switched off on another sub-tab")
+    eq(frame.categoryHeaderText.text, "VEHICLES", "TAB-012 the other sub-tab's header")
     frame:update(16)
-    eq(calls("game.update"), 4, "the game's update")
+    eq(calls("game.update"), 4, "TAB-031 the game's update")
     ''')
 
 
@@ -903,16 +921,17 @@ def station_mode_accepted_goods_are_limited_to_stock():
     -- barley: 0.4 l in the silo, under MIN_LEVEL, so it is no more "in stock" here than in the list
     frame.currentAcceptedFillTypes = {ft("WHEAT"), ft("CANOLA"), ft("BARLEY"), ft("FLOUR"), unknown, ft("CHAFF"), ft("MILK")}
     frame:updateAcceptedFillTypes()
-    eq(#frame.currentAcceptedFillTypes, 7, "accepted goods while the tab is off")
+    eq(#frame.currentAcceptedFillTypes, 7, "LIST-050 accepted goods while the tab is off")
     frame:onFrameOpen(); frame.sptTab.onClickCallback()
     local reloads = calls("reloadData")
     frame:updateAcceptedFillTypes()
     local accepted = frame.currentAcceptedFillTypes
     ok(#accepted == 4 and accepted[1] == ft("WHEAT") and accepted[2] == ft("FLOUR") and accepted[3] == unknown
-        and accepted[4] == ft("MILK"), "accepted goods in stock: " .. #accepted)
-    eq(calls("reloadData"), reloads + 1, "price list reload")
+        and accepted[4] == ft("MILK"), "LIST-050 accepted goods in stock: " .. #accepted)
+    eq(calls("reloadData"), reloads + 1, "LIST-050 price list reload")
     frame.currentAcceptedFillTypes = nil
     frame:updateAcceptedFillTypes()                                -- no station selected: no error
+    eq(calls("reloadData"), reloads + 1, "LIST-050 no reload without a selected station")
     ''')
 
 
@@ -928,50 +947,50 @@ def buttons_take_free_menu_actions_and_hide_or_show_locations():
         return nil
     end
     frame:update(16)
-    eq(#infos, 3, "buttons (MENU_BACK, the game's, HIDE)")
+    eq(#infos, 3, "HIDE-010 buttons (MENU_BACK, the game's, HIDE)")
     local hide = button("HIDE")
-    ok(hide ~= nil, "no HIDE button")
-    eq(hide.inputAction, "MENU_EXTRA_3", "HIDE action (MENU_EXTRA_2 is taken by the game)")
-    eq(#frame.menuButtonInfo[2], 1, "buttons of the other sub-tab")
+    ok(hide ~= nil, "HIDE-010 no HIDE button")
+    eq(hide.inputAction, "MENU_EXTRA_3", "HIDE-011 HIDE action (MENU_EXTRA_2 is taken by the game)")
+    eq(#frame.menuButtonInfo[2], 1, "HIDE-013 buttons of the other sub-tab")
     local dirty = calls("dirty")
     frame:update(16); frame:update(16)
-    ok(button("HIDE") == hide and #infos == 3 and calls("dirty") == dirty, "buttons rebuilt although nothing changed")
+    ok(button("HIDE") == hide and #infos == 3 and calls("dirty") == dirty, "HIDE-012 buttons rebuilt although nothing changed")
 
     -- HIDE on the selected section (Farm Silo)
     hide.callback()
-    eq(sections(frame), "MILK / HAY,SILAGE,TMR / SILAGE / FLOUR / MILK", "sections without the silo")
-    eq(table.concat(XML_STORE[HIDDEN_XML], ";"), SILO_KEY, "saved hidden list")
-    ok(calls("createFolder") == 1 and calls("xmlSave") == 1, "hidden list saved once")
-    eq(#infos, 4, "buttons after hiding")
-    eq(button("HIDE").inputAction, "MENU_EXTRA_3", "HIDE action")
-    eq(button("SHOW HIDDEN (1)").inputAction, "MENU_EXTRA_4", "SHOW HIDDEN action")
+    eq(sections(frame), "MILK / HAY,SILAGE,TMR / SILAGE / FLOUR / MILK", "HIDE-001 sections without the silo")
+    eq(table.concat(XML_STORE[HIDDEN_XML], ";"), SILO_KEY, "HIDE-001 HIDE-020 saved hidden list")
+    ok(calls("createFolder") == 1 and calls("xmlSave") == 1, "HIDE-020 hidden list saved once")
+    eq(#infos, 4, "HIDE-010 buttons after hiding")
+    eq(button("HIDE").inputAction, "MENU_EXTRA_3", "HIDE-011 HIDE action")
+    eq(button("SHOW HIDDEN (1)").inputAction, "MENU_EXTRA_4", "HIDE-010 HIDE-011 SHOW HIDDEN action")
 
     button("SHOW HIDDEN (1)").callback()
-    eq(#frame.fillTypes, 6, "sections with hidden ones shown")
-    ok(button("HIDE HIDDEN (1)") ~= nil and button("SHOW HIDDEN (1)") == nil, "SHOW HIDDEN did not turn into HIDE HIDDEN")
+    eq(#frame.fillTypes, 6, "HIDE-003 sections with hidden ones shown")
+    ok(button("HIDE HIDDEN (1)") ~= nil and button("SHOW HIDDEN (1)") == nil, "HIDE-010 SHOW HIDDEN did not turn into HIDE HIDDEN")
     list.selectedSectionIndex, list.selectedIndex = 1, 1
     frame:update(16)
-    ok(button("UNHIDE") ~= nil and button("HIDE") == nil, "no UNHIDE on the hidden silo")
+    ok(button("UNHIDE") ~= nil and button("HIDE") == nil, "HIDE-010 no UNHIDE on the hidden silo")
     button("UNHIDE").callback()
-    eq(#XML_STORE[HIDDEN_XML], 0, "saved hidden list after UNHIDE")
-    ok(button("HIDE") ~= nil and button("HIDE HIDDEN (1)") == nil and #infos == 3, "buttons after UNHIDE")
+    eq(#XML_STORE[HIDDEN_XML], 0, "HIDE-001 HIDE-020 saved hidden list after UNHIDE")
+    ok(button("HIDE") ~= nil and button("HIDE HIDDEN (1)") == nil and #infos == 3, "HIDE-010 buttons after UNHIDE")
 
     -- the game replaces the button list: the button is added to the new one
     infos = {{inputAction = InputAction.MENU_BACK}}
     frame.menuButtonInfo[1] = infos
     frame:update(16)
-    eq(button("HIDE").inputAction, "MENU_EXTRA_2", "HIDE in the new list, first free action")
+    eq(button("HIDE").inputAction, "MENU_EXTRA_2", "HIDE-011 HIDE-012 HIDE in the new list, first free action")
 
     -- station mode and leaving the tab take them out again
     frame.sellingStationMode = true
     frame:update(16)
-    eq(#infos, 1, "buttons in station mode")
+    eq(#infos, 1, "HIDE-013 buttons in station mode")
     frame.sellingStationMode = false
     frame:update(16)
-    eq(#infos, 2, "buttons back after station mode")
+    eq(#infos, 2, "HIDE-010 buttons back after station mode")
     dirty = calls("dirty")
     frame.subCategoryTabs[1].onClickCallback(frame, frame.subCategoryTabs[1])
-    ok(#infos == 1 and frame.sptButtons == nil and calls("dirty") == dirty + 1, "buttons not removed with the tab")
+    ok(#infos == 1 and frame.sptButtons == nil and calls("dirty") == dirty + 1, "HIDE-013 buttons not removed with the tab")
     ''')
 
 
@@ -986,17 +1005,17 @@ def buttons_cope_with_no_free_action_and_a_missing_button_list():
     table.insert(infos, {inputAction = InputAction.MENU_EXTRA_3})
     InputAction.MENU_EXTRA_4 = nil                 -- action removed by a patch: only what fits is added
     frame:update(16)
-    eq(#infos, 3, "buttons when no action is free")
+    eq(#infos, 3, "HIDE-011 buttons when no action is free")
     infos[3] = nil
     frame.sptButtons = nil
     frame:update(16)
-    ok(#infos == 3 and infos[3].text == "HIDE" and infos[3].inputAction == "MENU_EXTRA_3", "one free action goes to HIDE")
+    ok(#infos == 3 and infos[3].text == "HIDE" and infos[3].inputAction == "MENU_EXTRA_3", "HIDE-011 one free action goes to HIDE")
 
     frame.menuButtonInfo = nil                     -- field renamed by a patch
     frame:update(16)
-    eq(frame.sptButtons, nil, "button state without a button list")
+    eq(frame.sptButtons, nil, "HIDE-013 button state without a button list")
     FarmInventory.toggleShowHidden(frame)
-    eq(#frame.fillTypes, 6, "SHOW HIDDEN still works without a button list")
+    eq(#frame.fillTypes, 6, "HIDE-003 SHOW HIDDEN still works without a button list")
     ''')
 
 
@@ -1011,27 +1030,27 @@ def load_filter_shows_only_goods_in_stock():
     local source = setmetatable({levels = {[FT.WHEAT] = 1200, [FT.BARLEY] = 0.4, [FT.CANOLA] = 0, [FT.MILK] = 0.5}}, Source)
     local trigger = {source = source, farmId = 1}
     local a, b, c = LoadTrigger.toggleLoading(trigger)
-    ok(a == "started" and b == nil and c == 3, "the game's results are passed on")
-    eq(trigger.shown[FT.WHEAT], 1200, "wheat"); eq(trigger.shown[FT.MILK], 0.5, "milk at the minimum")
-    eq(trigger.shown[FT.BARLEY], nil, "barley residue"); eq(trigger.shown[FT.CANOLA], nil, "empty canola")
-    eq(trigger.extra, "capacity 1", "second result of getAllFillLevels")
-    eq(source.levels[FT.BARLEY], 0.4, "the storage's own table")
-    eq(rawget(source, "getAllFillLevels"), nil, "the swapped function was not taken out again")
-    ok(source.getAllFillLevels == Source.getAllFillLevels and #SiloLoadFilter.swaps == 0, "source not back to its class function")
+    ok(a == "started" and b == nil and c == 3, "LOAD-004 the game's results are passed on")
+    eq(trigger.shown[FT.WHEAT], 1200, "LOAD-001 wheat"); eq(trigger.shown[FT.MILK], 0.5, "LOAD-001 milk at the minimum")
+    eq(trigger.shown[FT.BARLEY], nil, "LOAD-001 barley residue"); eq(trigger.shown[FT.CANOLA], nil, "LOAD-001 empty canola")
+    eq(trigger.extra, "capacity 1", "LOAD-004 second result of getAllFillLevels")
+    eq(source.levels[FT.BARLEY], 0.4, "LOAD-004 the storage's own table")
+    eq(rawget(source, "getAllFillLevels"), nil, "LOAD-010 the swapped function was not taken out again")
+    ok(source.getAllFillLevels == Source.getAllFillLevels and #SiloLoadFilter.swaps == 0, "LOAD-010 source not back to its class function")
 
     -- nothing in stock: the game's own list
     source.levels = {[FT.WHEAT] = 0, [FT.BARLEY] = 0.2}
     LoadTrigger.toggleLoading(trigger)
-    ok(trigger.shown == source.levels, "full list when nothing is in stock")
+    ok(trigger.shown == source.levels, "LOAD-002 full list when nothing is in stock")
     -- a source with its own function gets exactly that one back
     local own = function(self) return {[FT.HAY] = 5, [FT.TMR] = 0} end
     source.getAllFillLevels = own
     LoadTrigger.toggleLoading(trigger)
-    ok(trigger.shown[FT.HAY] == 5 and trigger.shown[FT.TMR] == nil and rawget(source, "getAllFillLevels") == own, "own function")
+    ok(trigger.shown[FT.HAY] == 5 and trigger.shown[FT.TMR] == nil and rawget(source, "getAllFillLevels") == own, "LOAD-001 LOAD-010 own function")
     -- something that is not a table goes through untouched
     source.getAllFillLevels = function() return nil end
     LoadTrigger.toggleLoading(trigger)
-    eq(trigger.shown, nil, "nil fill levels")
+    eq(trigger.shown, nil, "LOAD-003 nil fill levels")
     ''')
 
 
@@ -1047,20 +1066,410 @@ def load_filter_stands_back_and_cleans_up_after_errors():
         ["infinite trigger"] = {source = newSource(), hasInfiniteCapacity = true},
         ["infinite source"] = {source = setmetatable({hasInfiniteCapacity = true}, {__index = newSource()})}}) do
         LoadTrigger.toggleLoading(trigger)
-        ok(trigger.shown == levels, "list filtered " .. what)
+        ok(trigger.shown == levels, "LOAD-003 list filtered " .. what)
     end
     -- the game's function stops with an error: the swap is undone on the next frame
     local source = newSource()
     local own = source.getAllFillLevels
     local failed = not pcall(SiloLoadFilter.toggleLoading, {source = source}, function() error("game error") end)
-    ok(failed and source.getAllFillLevels ~= own and #SiloLoadFilter.swaps == 1, "swap expected to be left after the error")
+    ok(failed and source.getAllFillLevels ~= own and #SiloLoadFilter.swaps == 1, "LOAD-011 swap expected to be left after the error")
     fire("update", 16)
-    ok(source.getAllFillLevels == own and #SiloLoadFilter.swaps == 0, "swap not undone by update")
+    ok(source.getAllFillLevels == own and #SiloLoadFilter.swaps == 0, "LOAD-011 swap not undone by update")
     -- no handler (savegame without the mod): the game's function, unfiltered
     fire("deleteMap")
     local trigger = {source = newSource()}
     LoadTrigger.toggleLoading(trigger)
-    ok(trigger.shown == levels, "list filtered after deleteMap")
+    ok(trigger.shown == levels, "LOAD-012 list filtered after deleteMap")
+    ''')
+
+
+# ----------------------------------------------------------------------------------------------- more stock cases
+@test
+def stock_names_amounts_and_liquid_order():
+    run(new_lua(), r'''
+    local odd = placeable({name = "Odd Silo", spec_silo = {storages = {storage({[FT.WHEAT] = -5, [FT.BARLEY] = 0, [FT.CANOLA] = 3}), {}}}})
+    odd.getName = nil
+    placeable({name = "Empty Bunker", spec_bunkerSilo = {bunkerSilo = {state = BunkerSilo.STATE_FILL, inputFillType = FT.CHAFF}}})
+    local locations = FarmInventory.getOwnLocations(1)
+    eq(locations[1].name, "", "STOCK-004 name of a placeable without getName")
+    eq(locations[1].levels[FT.WHEAT], nil, "STOCK-005 a negative amount is not recorded")
+    eq(locations[1].levels[FT.BARLEY], nil, "STOCK-005 an amount of 0 is not recorded")
+    eq(locations[1].levels[FT.CANOLA], 3, "STOCK-005 a positive amount")
+    eq(next(locations[2].levels), nil, "STOCK-005 a missing amount is not recorded")
+
+    -- liquid silos after the dry ones; a silo with nothing stored is dry, one dry good makes a silo dry
+    g_currentMission.placeableSystem.placeables = {}
+    placeable({name = "Milk Tank", spec_silo = {storages = {storage({[FT.MILK] = 5})}}})
+    placeable({name = "Mixed", spec_silo = {storages = {storage({[FT.MILK] = 5, [FT.WHEAT] = 1})}}})
+    placeable({name = "Water Tank", spec_silo = {storages = {storage({[FT.WATER] = 9})}}})
+    placeable({name = "Empty", spec_silo = {storages = {storage({})}}})
+    eq(names(FarmInventory.getOwnLocations(1)), "silo:Mixed, silo:Empty, silo:Milk Tank, silo:Water Tank", "STOCK-013 dry silos, then liquid ones")
+
+    -- the LIQUID category alone makes a liquid; the name list is the one in the spec
+    g_fillTypeManager.categoryNameToFillTypes.LIQUID[FT.HAY] = true
+    ok(FarmInventory.isLiquid(FT.HAY), "STOCK-014 a fill type in the LIQUID category is a liquid")
+    eq(table.concat(FarmInventory.LIQUID_NAMES, ","), "MILK,WATER,DIESEL,HERBICIDE,LIQUIDFERTILIZER,LIQUIDLIME,LIQUIDMANURE,"
+        .. "DIGESTATE,DEF,METHANE,OIL,SYRUP,JUICE,WHEY,CREAM,VINEGAR,BRINE,SLURRY,ETHANOL", "STOCK-014 liquid names")
+    g_fillTypeManager.fillTypes[50] = {index = 50, name = "SUNFLOWER_OIL"}
+    g_fillTypeManager.categoryNameToFillTypes = {}
+    ok(FarmInventory.isLiquid(50), "STOCK-014 a name holding OIL is a liquid")
+    g_fillTypeManager = nil
+    ok(not FarmInventory.isLiquid(FT.MILK), "STOCK-014 without a fill type manager nothing is a liquid")
+    ''')
+
+
+@test
+def stock_player_farm_robots_animals_and_keys():
+    run(new_lua(), r'''
+    placeable({name = "Mine", spec_silo = {storages = {storage({[FT.WHEAT] = 5})}}})
+    placeable({name = "Theirs", farm = 2, spec_silo = {storages = {storage({[FT.WHEAT] = 7})}}})
+    g_currentMission.getFarmId = function() return 2 end
+    fire("loadMap", "map")
+    local frame = newFrame()                          -- playerFarm.farmId = 1
+    FarmInventory.applyFilter(frame)
+    eq(names(frame.sptLocations), "silo:Mine", "STOCK-002 the frame's player farm comes first")
+    frame = newFrame(); frame.playerFarm = nil
+    FarmInventory.applyFilter(frame)
+    eq(names(frame.sptLocations), "silo:Theirs", "STOCK-002 the mission's farm without a player farm")
+    frame = newFrame(); frame.playerFarm = {}
+    FarmInventory.applyFilter(frame)
+    eq(names(frame.sptLocations), "silo:Theirs", "STOCK-002 the mission's farm without a player farm id")
+
+    -- feeding robots: no rows, no location; missing level and capacity are 0
+    g_currentMission.placeableSystem.placeables = {}
+    placeable({name = "No Robot", spec_husbandryFeedingRobot = {}})
+    placeable({name = "Unknown Bins", spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {{someField = 1}}}}})
+    placeable({name = "Bare Bin", spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {{fillType = FT.HAY}}}}})
+    local locations = FarmInventory.getOwnLocations(1)
+    eq(names(locations), "feedingRobot:Bare Bin", "STOCK-040 STOCK-044 a robot without rows is no location")
+    local row = locations[1].rows[1]
+    ok(row.fillTypeIndex == FT.HAY and row.level == 0 and row.capacity == 0, "STOCK-040 a bin without level and capacity")
+    -- the pig barn: an unknown marker falls back to foodFillType; its groups replace the robot's bins
+    local rows = FarmInventory.getFeedingRobotRows({spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {{fillType = FT.HAY}}}},
+        ["spec_FS25_PigBarnWithRobot.pigFeedRobot"] = {groups = {{hopper = {marker = "NOPE"}, foodFillType = FT.TMR, capacity = 9}}}})
+    ok(#rows == 1 and rows[1].fillTypeIndex == FT.TMR and rows[1].level == 0 and rows[1].capacity == 9, "STOCK-043 marker unknown to the game")
+    rows = FarmInventory.getFeedingRobotRows({spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {{fillType = FT.HAY}}}},
+        ["spec_FS25_PigBarnWithRobot.pigFeedRobot"] = {groups = {}}})
+    eq(#rows, 0, "STOCK-043 the pig barn's groups are used instead of the robot's bins")
+
+    -- animal pens: every good in the storage; a pen without a storage is no location
+    g_currentMission.placeableSystem.placeables = {}
+    placeable({name = "Barn", spec_husbandry = {storage = storage({[FT.MILK] = 80, [FT.WATER] = 3})}})
+    placeable({name = "Pasture", spec_husbandry = {}})
+    locations = FarmInventory.getOwnLocations(1)
+    eq(names(locations), "animals:Barn", "STOCK-050 animal pens with a storage")
+    ok(locations[1].levels[FT.MILK] == 80 and locations[1].levels[FT.WATER] == 3, "STOCK-050 every good in the pen's storage")
+
+    -- keys: rounded to whole meters, 0 and 0 without a root node, empty map id without mission info
+    g_currentMission.placeableSystem.placeables = {}
+    local barn = placeable({name = "Cow Barn", x = 10.5, z = -3.5, xml = "barn.xml", spec_husbandry = {storage = storage({[FT.MILK] = 1})},
+        spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {{fillType = FT.HAY}}}}})
+    locations = FarmInventory.getOwnLocations(1)
+    eq(locations[1].key, "MapUS|barn.xml|11|-3", "STOCK-070 key rounded to whole meters")
+    eq(locations[2].key, locations[1].key, "STOCK-070 all locations of one placeable share its key")
+    eq(FarmInventory.getPlaceableKey({configFileName = "a.xml", rootNode = 0}), "MapUS|a.xml|0|0", "STOCK-070 root node 0")
+    g_currentMission.missionInfo = nil
+    eq(FarmInventory.getPlaceableKey({configFileName = "a.xml"}), "|a.xml|0|0", "STOCK-070 no mission info")
+    ''')
+
+
+@test
+def stock_threshold_and_hidden_totals():
+    run(new_lua(), r'''
+    eq(FarmInventory.MIN_LEVEL, 0.5, "STOCK-062 the in-stock threshold")
+    placeable({name = "Silo", spec_silo = {storages = {storage({[FT.WHEAT] = 0.5, [FT.BARLEY] = 0.49})}}})
+    local frame = newFrame()
+    FarmInventory.applyFilter(frame)
+    eq(sections(frame), "WHEAT", "STOCK-062 LIST-001 0.5 liters count, 0.49 don't")
+
+    g_currentMission.placeableSystem.placeables = {}
+    standardFarm()
+    frame = openInventory()
+    FarmInventory.hidden[SILO_KEY] = true
+    eq(FarmInventory.getOwnFillLevels(1)[FT.WHEAT], 1000, "STOCK-061 a hidden location still counts in the total")
+    frame.currentAcceptedFillTypes = {ft("WHEAT"), ft("CHAFF")}
+    frame:updateAcceptedFillTypes()
+    ok(#frame.currentAcceptedFillTypes == 1 and frame.currentAcceptedFillTypes[1] == ft("WHEAT"), "STOCK-061 LIST-050 wheat only in a hidden silo")
+    ''')
+
+
+# ----------------------------------------------------------------------------------------------- more list cases
+@test
+def list_robot_with_empty_bins_and_selection_fallback():
+    run(new_lua(), r'''
+    placeable({name = "Barn", spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {
+        {fillType = FT.HAY, fillLevel = 0, capacity = 10}, {fillType = FT.SILAGE, capacity = 20}}}}})
+    placeable({name = "Silo", spec_silo = {storages = {storage({[FT.WHEAT] = 5, [FT.BARLEY] = 6})}}})
+    fire("loadMap", "map")
+    local frame = newFrame()
+    frame:onFrameOpen()
+    local list = frame.productList
+    list.selectedSectionIndex, list.selectedIndex = 1, 3          -- CANOLA, which the farm doesn't have
+    frame.sptTab.onClickCallback()
+    eq(sections(frame), "WHEAT,BARLEY / HAY,SILAGE", "LIST-001 LIST-004 a robot with only empty bins is listed")
+    eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "1.1", "LIST-033 the first row when the good isn't listed")
+    list.selectedSectionIndex, list.selectedIndex = 1, 2          -- BARLEY
+    FarmInventory.refresh(frame)
+    eq(list.selectedSectionIndex .. "." .. list.selectedIndex, "1.2", "LIST-033 the selected good stays selected")
+    -- nothing to list: nothing selected
+    g_currentMission.placeableSystem.placeables = {}
+    local selects = calls("setSelectedItem")
+    FarmInventory.refresh(frame)
+    eq(calls("setSelectedItem"), selects, "LIST-033 no selection in an empty list")
+    ''')
+
+
+@test
+def game_cell_function_runs_first():
+    lua = new_lua(pre=r'''
+    function InGameMenuStatisticsFrame:populateCellForItemInSection(list, section, index, cell)
+        note("game.populateCell")
+        if cell ~= nil then cell.elements[2].text = "-"; cell.elements[3].text = "777" end
+        return "gameResult"
+    end''')
+    run(lua, r'''
+    standardFarm()
+    local frame = openInventory()
+    -- before the game fills the cell no text holds "-" or a digit: the amount can only be found afterwards
+    local cell = el({elements = {txt("Wheat"), txt("x"), txt("y")}})
+    eq(frame:populateCellForItemInSection(frame.productList, 1, 1, cell), "gameResult", "LIST-023 the game's result")
+    eq(cell.elements[2].text, "1,000 l", "LIST-023 the game's function runs before the amount is written")
+    eq(cell.elements[3].text, "777", "LIST-023 the game's other texts stay")
+    ''')
+
+
+# ----------------------------------------------------------------------------------------------- more tab cases
+@test
+def tab_width_leftover_tab_and_click_fallback():
+    run(new_lua(), r'''
+    standardFarm()
+    fire("loadMap", "map")
+    BOLD = {}
+    function setTextBold(bold) BOLD[#BOLD + 1] = tostring(bold) end
+    local frame = newFrame()
+    frame:onFrameOpen()
+    eq(table.concat(BOLD, ","), "true,false", "TAB-002 the text is measured in the tab's own boldness")
+
+    -- a tab of fixed width keeps its size
+    frame = newFrame()
+    frame.subCategoryTabs[1].textAutoWidth = false
+    frame:onFrameOpen()
+    eq(frame.sptTab.size[1], 0.1, "TAB-002 a fixed-width tab keeps its size")
+    eq(frame.sptTab:getDescendantByName("background").size[1], 0.1, "TAB-002 its background too")
+
+    -- a tab left over from an earlier savegame (another FarmInventory table) is replaced
+    frame = newFrame()
+    local old = el({sptOwner = {}})
+    table.insert(frame.subCategoryBox.elements, old); old.parent = frame.subCategoryBox
+    frame.sptTab = old
+    frame:onFrameOpen()
+    ok(old.deleted and frame.sptTab ~= old and frame.sptTab.sptOwner == FarmInventory, "TAB-005 the old tab is replaced")
+    eq(#frame.subCategoryBox.elements, 3, "TAB-005 tabs after replacing the old one")
+
+    -- no game PRICES click: the page is set to PRICES directly
+    frame = newFrame()
+    frame.subCategoryTabs[1].onClickCallback = nil
+    frame:onFrameOpen()
+    frame.subCategoryPaging:setState(2)
+    frame.sptTab.onClickCallback()
+    ok(frame.subCategoryPaging:getState() == 1 and frame.sptActive, "TAB-010 the page goes to PRICES without the game's click")
+    eq(frame.categoryHeaderText.text, "INVENTORY", "TAB-010 header without the game's click")
+
+    -- closing with a selected good the full list doesn't have (TMR, a robot bin): its first row
+    frame = openInventory()
+    frame.productList.selectedSectionIndex, frame.productList.selectedIndex = 3, 3
+    frame:onFrameClose()
+    eq(frame.productList.selectedSectionIndex .. "." .. frame.productList.selectedIndex, "1.1", "TAB-020 first row of the full list")
+    ''')
+
+
+@test
+def game_functions_run_before_or_after_the_mod():
+    lua = new_lua(pre=r'''
+    function InGameMenuStatisticsFrame:onFrameOpen() note("game.onFrameOpen") OPEN_SAW_TAB = self.sptTab ~= nil end
+    function InGameMenuStatisticsFrame:onFrameClose() note("game.onFrameClose") CLOSE_SAW_ACTIVE = self.sptActive end
+    function InGameMenuStatisticsFrame:update(dt) note("game.update") self.categoryHeaderText.text = "GAME HEADER" end
+    function InGameMenuStatisticsFrame:updateAcceptedFillTypes() self.currentAcceptedFillTypes = {ft("WHEAT"), ft("CHAFF")} end''')
+    run(lua, r'''
+    standardFarm()
+    fire("loadMap", "map")
+    local frame = newFrame()
+    frame:onFrameOpen()
+    ok(OPEN_SAW_TAB == false and frame.sptTab ~= nil, "TAB-031 the game's open runs before the mod's")
+    frame.sptTab.onClickCallback()
+    frame:update(16)
+    eq(frame.categoryHeaderText.text, "INVENTORY", "TAB-031 the game's update runs before the mod's")
+    frame:updateAcceptedFillTypes()
+    eq(#frame.currentAcceptedFillTypes, 1, "TAB-031 the game's accepted goods run before the mod's")
+    frame:onFrameClose()
+    eq(CLOSE_SAW_ACTIVE, false, "TAB-031 the game's close runs after the mod's")
+    ''')
+
+
+# ----------------------------------------------------------------------------------------------- more hiding cases
+@test
+def hiding_needs_a_selected_location_and_reads_the_saved_list():
+    run(new_lua(), r'''
+    standardFarm()
+    XML_STORE[HIDDEN_XML] = {SILO_KEY}
+    local frame = openInventory()
+    ok(not frame.sptShowHidden, "HIDE-003 SHOW HIDDEN is off at first")
+    ok(FarmInventory.hidden[SILO_KEY], "HIDE-021 the saved list is read when the map loads")
+    eq(sections(frame), "MILK / HAY,SILAGE,TMR / SILAGE / FLOUR / MILK", "HIDE-003 HIDE-021 the saved hidden silo is left out")
+
+    -- no selected location: HIDE does nothing
+    local saves = calls("xmlSave")
+    frame.sellingStationMode = true
+    FarmInventory.toggleSelectedHidden(frame)
+    frame.sellingStationMode = false
+    table.insert(frame.fillTypes[1], ft("HAY"))                    -- the game rebuilt its list
+    FarmInventory.toggleSelectedHidden(frame)
+    table.remove(frame.fillTypes[1])
+    eq(calls("xmlSave"), saves, "HIDE-004 nothing saved without a selected location")
+    local productList = frame.productList
+    frame.productList = nil
+    FarmInventory.toggleSelectedHidden(frame)
+    eq(calls("xmlSave"), saves, "HIDE-004 nothing saved without a list")
+    frame.productList = productList
+
+    -- the game dropped the mod's button from its list: it is added again
+    frame:update(16)
+    local infos = frame.menuButtonInfo[1]
+    local count = #infos
+    table.remove(infos, count)
+    frame:update(16)
+    eq(#infos, count, "HIDE-012 a dropped button is added again")
+
+    -- saving: the folder first, sorted keys under farmInventoryHidden.location(i)#key
+    local folder, root, keys = nil, nil, {}
+    function createFolder(path) folder = path end
+    local create = XMLFile.create
+    XMLFile.create = function(name, filename, rootName)
+        root = rootName
+        local xmlFile = create(name, filename, rootName)
+        local setString = xmlFile.setString
+        xmlFile.setString = function(self, key, value) keys[#keys + 1] = key setString(self, key, value) end
+        return xmlFile
+    end
+    FarmInventory.saveHidden()
+    ok(folder == "profile/modSettings/" and root == "farmInventoryHidden", "HIDE-020 folder and root element")
+    eq(table.concat(keys, ";"), "farmInventoryHidden.location(0)#key", "HIDE-020 the key of each entry")
+
+    -- the file can't be written
+    XMLFile.create = function() return nil end
+    FarmInventory.saveHidden()
+    ok(logHas("[FarmInventory] could not save the hidden list"), "HIDE-022 log line when the list can't be saved")
+
+    -- entries without a key are skipped
+    XMLFile.loadIfExists = function()
+        local values = {"a", nil, "b"}
+        return {iterate = function(self, base, fn) for i = 1, 3 do fn(i, i) end end,
+            getString = function(self, key) return values[tonumber(key:match("^(%d+)"))] end, delete = function() end}
+    end
+    FarmInventory.loadHidden()
+    local loaded = {}
+    for key in pairs(FarmInventory.hidden) do loaded[#loaded + 1] = key end
+    table.sort(loaded)
+    eq(table.concat(loaded, ","), "a,b", "HIDE-021 entries without a key are skipped")
+    ''')
+
+
+# ----------------------------------------------------------------------------------------------- more load filter cases
+@test
+def load_filter_odd_sources_and_nested_leftovers():
+    run(new_lua(), r'''
+    fire("loadMap", "map")
+    local function game() note("game.direct") return "game" end
+    for what, source in pairs({["a number"] = 5, ["no getAllFillLevels"] = {}}) do
+        eq(SiloLoadFilter.toggleLoading({source = source}, game), "game", "LOAD-003 the game's function for " .. what)
+    end
+    eq(calls("game.direct"), 2, "LOAD-003 the game's function ran"); eq(#SiloLoadFilter.swaps, 0, "LOAD-003 no swap")
+
+    -- two nested calls stop with an error: undone newest first, so the source gets its very own function back
+    local own = function() return {[FT.WHEAT] = 1} end
+    local source = {getAllFillLevels = own}
+    local failed = not pcall(SiloLoadFilter.toggleLoading, {source = source}, function(trigger)
+        SiloLoadFilter.toggleLoading(trigger, function() error("game error") end)
+    end)
+    ok(failed and #SiloLoadFilter.swaps == 2, "LOAD-011 two swaps left")
+    fire("update", 16)
+    ok(source.getAllFillLevels == own and #SiloLoadFilter.swaps == 0, "LOAD-011 newest first")
+
+    -- a swap left when the map unloads
+    pcall(SiloLoadFilter.toggleLoading, {source = source}, function() error("game error") end)
+    fire("deleteMap")
+    ok(source.getAllFillLevels == own and #SiloLoadFilter.swaps == 0, "LOAD-011 undone when the map unloads")
+    ''')
+
+
+# ----------------------------------------------------------------------------------------------- modDesc, texts, docs
+LANGUAGES = ["en", "de", "fr", "fc", "es", "ea", "it", "nl", "pl", "cz", "br", "pt", "ru", "uk", "tr", "hu", "ro", "sv",
+             "da", "no", "fi", "jp", "kr", "ct", "cs", "id", "vi"]
+
+
+def read_text(rel):
+    return open(os.path.join(PROJ, rel), encoding="utf-8").read()
+
+
+@test
+def moddesc_declares_the_mod():
+    root = MOD_DESC
+    assert root.findtext("title/en") == "Farm Inventory Plus", "MOD-001 title"
+    assert root.findtext("author") == "DTM Mods, PropaineX", "MOD-001 author"
+    assert root.get("descVersion") == "116", "MOD-001 descVersion"
+    assert root.find("multiplayer").get("supported") == "true", "MOD-001 multiplayer"
+    assert root.findtext("iconFilename") == "icon_farmInventory.dds", "MOD-001 icon"
+    assert os.path.isfile(os.path.join(PROJ, "icon_farmInventory.dds")), "MOD-001 icon file"
+
+    assert [e.tag for e in root.find("description")] == LANGUAGES, "MOD-003 description languages"
+    assert "the mod description is in all 27 game languages" in read_text("README.md"), "MOD-003 README: 27 languages"
+    github = "GitHub: https://github.com/DTM-Mods/FS25_FarmInventory"
+    for lang, words in (("en", ("Description:", "Hotkeys:")), ("de", ("Beschreibung:", "Tastenkombinationen:"))):
+        lines = root.findtext("description/" + lang).strip().splitlines()
+        assert lines[0].startswith(words[0]) and lines[1].startswith(words[1]) and lines[2] == github, \
+            "MOD-003 first lines of the %s description: %s" % (lang, lines[:3])
+
+    assert root.find("actions") is None and root.find("inputBinding") is None, "MOD-004 no actions or input bindings"
+
+    assert "SiloPricesDiag" not in read_text("modDesc.xml"), "MOD-005 modDesc.xml names the diagnostic script"
+    ignored = [line.strip() for line in read_text(".modignore").splitlines()]
+    assert "scripts/SiloPricesDiag.lua" in ignored, "MOD-005 .modignore leaves the diagnostic script out"
+
+
+@test
+def english_texts_cover_every_text_the_scripts_use():
+    assert TEXTS == {
+        "ui_sptTabLabel": "INVENTORY",
+        "ui_sptNoGoods": "No goods stored in your silos, productions or animal pens.",
+        "ui_sptSilo": "SILO", "ui_sptFeedingRobot": "FEEDING ROBOT", "ui_sptBunkerSilo": "BUNKER SILO",
+        "ui_sptProduction": "PRODUCTION", "ui_sptAnimals": "ANIMALS", "ui_sptHide": "HIDE", "ui_sptUnhide": "UNHIDE",
+        "ui_sptShowHidden": "SHOW HIDDEN", "ui_sptHideHidden": "HIDE HIDDEN", "ui_sptHiddenTag": "HIDDEN",
+    }, "MOD-010 English texts: %s" % TEXTS
+    used = set()
+    for rel in SCRIPTS:
+        used |= set(re.findall(r'getText\("([^"]+)"\)', read_text(rel)))
+    assert used and used <= set(TEXTS), "MOD-010 texts the scripts use but l10n_en.xml lacks: %s" % (used - set(TEXTS))
+
+
+@test
+def no_network_and_no_savegame_data():
+    for rel in SCRIPTS:
+        src = read_text(rel)
+        for word in ("InitEventClass", "streamWrite", "streamRead", "sendEvent", "broadcastEvent", "saveToXMLFile",
+                     "g_server", "g_client", "missionInfo.savegameDirectory"):
+            assert word not in src, "MOD-030 %s uses %s" % (rel, word)
+
+
+@test
+def docs_numbers_match_the_code():
+    notes, readme = read_text("PATCH_NOTES.md"), read_text("README.md")
+    assert "half a liter" in notes, "STOCK-062 the patch notes' half a liter"
+    for name in ("Menu Extra 2", "Menu Extra 3", "up to Menu Extra 4"):
+        assert name in readme, "HIDE-011 README names %s" % name
+    run(new_lua(), r'''
+    eq(FarmInventory.MIN_LEVEL, 0.5, "STOCK-062 half a liter in the list")
+    eq(SiloLoadFilter.MIN_LEVEL, 0.5, "LOAD-001 half a liter at the load trigger")
+    eq(table.concat(FarmInventory.BUTTON_ACTIONS, ","), "MENU_EXTRA_2,MENU_EXTRA_3,MENU_EXTRA_4", "HIDE-011 the menu actions in order")
     ''')
 
 

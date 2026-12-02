@@ -11,7 +11,7 @@ SiloLoadFilter.MIN_LEVEL = 0.5 -- liters; smaller residues show as "0 l" in the 
 SiloLoadFilter.swaps = {}      -- {source, ownField} of every swap in place (only while toggleLoading runs)
 
 -- Returns only the entries with stock, or the full table when nothing is in stock (so the
--- game's own empty-silo behaviour is unchanged)
+-- game's own empty-silo behavior is unchanged)
 local function filterFillLevels(fillLevels)
     if type(fillLevels) ~= "table" then
         return fillLevels
