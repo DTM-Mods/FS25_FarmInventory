@@ -11,7 +11,7 @@ What to enter in the GIANTS ModHub upload form for this mod. Each text box below
 | Title English | Farm Inventory Plus |
 | Title German | Hofinventar Plus |
 | Title French | Inventaire de la ferme Plus |
-| Version | `0` `7` `2` `1` |
+| Version | `1` `0` `0` `6` |
 | Author | DTM Mods, PropaineX |
 | Manufacturer | Lizard |
 | Category 1 | Gameplay |
@@ -35,7 +35,7 @@ Inventaire de la ferme Plus
 
 ## Description English
 ```text
-Description: Adds an "Inventory" tab to the Prices menu that lists the goods your farm has stored, grouped by where they are kept, next to the usual market information.
+Description: Adds an "INVENTORY" tab to the Prices menu that lists the goods your farm has stored, grouped by where they are kept, next to the usual market information.
 Hotkeys: none of its own. Open the Prices menu and select the INVENTORY tab. HIDE (takes a location off the list) and SHOW HIDDEN (brings it back) are buttons in the menu's button bar, on the free menu keys shown there (keyboard and controller).
 GitHub: https://github.com/DTM-Mods/FS25_FarmInventory
 
@@ -46,7 +46,7 @@ When you fill up at a silo, the fill type list only shows goods that are actuall
 
 ## Description German
 ```text
-Beschreibung: Fügt dem Preise-Menü einen Reiter "Inventory" hinzu, der die von deinem Hof gelagerten Waren nach ihrem Lagerort gruppiert auflistet, neben den üblichen Marktinformationen.
+Beschreibung: Fügt dem Preise-Menü einen Reiter "INVENTORY" hinzu, der die von deinem Hof gelagerten Waren nach ihrem Lagerort gruppiert auflistet, neben den üblichen Marktinformationen.
 Tastenkombinationen: keine eigenen. Öffne das Preise-Menü und wähle den Reiter INVENTORY. HIDE (nimmt einen Lagerort aus der Liste) und SHOW HIDDEN (holt ihn zurück) sind Schaltflächen in der Tastenleiste des Menüs, auf den dort angezeigten freien Menütasten (Tastatur und Controller).
 GitHub: https://github.com/DTM-Mods/FS25_FarmInventory
 
@@ -57,7 +57,7 @@ Wenn du an einem Silo befüllst, zeigt die Liste der Füllarten nur Waren, die w
 
 ## Description French
 ```text
-Description : ajoute un onglet « Inventory » au menu des prix, qui liste les marchandises stockées par votre ferme, regroupées par lieu de stockage, à côté des informations de marché habituelles.
+Description : ajoute un onglet « INVENTORY » au menu des prix, qui liste les marchandises stockées par votre ferme, regroupées par lieu de stockage, à côté des informations de marché habituelles.
 Raccourcis clavier : aucun en propre. Ouvrez le menu des prix et choisissez l'onglet INVENTORY. HIDE (retire un lieu de la liste) et SHOW HIDDEN (le fait réapparaître) sont des boutons de la barre de boutons du menu, sur les touches de menu libres qui y sont affichées (clavier et manette).
 GitHub : https://github.com/DTM-Mods/FS25_FarmInventory
 
@@ -68,4 +68,4 @@ Quand vous chargez à un silo, la liste des types de remplissage n'affiche que l
 
 ## Before uploading
 
-- The mod itself is English only: modDesc has no German or French title or description, and `translations/` only has `l10n_en.xml`. German and French players see the tab and its buttons in English (INVENTORY, HIDE, SHOW HIDDEN), which is why the German and French descriptions name them in English. The texts here do not add translations to the mod.
+- The in-game texts are English only: `translations/` only has `l10n_en.xml`. modDesc.xml has the description in all 27 game languages (the texts above are the English, German and French ones for the upload form, without the changelog), but every player sees the tab and its buttons in English (INVENTORY, HIDE, SHOW HIDDEN), which is why every description names them in English. The German and French titles above are for the upload form only; modDesc.xml has the English title.

@@ -4,6 +4,14 @@
 
 # Patch notes
 
+## 1.0.0.6
+
+- Fix: a silo extension connected to two of your silos was counted into whichever one the game happened to give first; it now always goes to the first placed of them.
+- Fix: SHOW HIDDEN stayed on in the next savegame loaded in the same game session; it now starts off in every savegame (it still stays on while you close and open the menu).
+- Closing the menu on the Inventory tab keeps a good that the full Prices list shows twice selected at its first place, not its last.
+- The tab's width is measured on the text it shows (INVENTORY).
+- The mod description names the tab INVENTORY in every language, as the game shows it.
+
 ## 1.0.0.5
 
 - Fix: a silo holding oilseed radish was sorted with the liquid tanks, because "OIL" is part of its name. A good counts as a liquid by its name only when the liquid's name is the whole name, its end (`GOATMILK`, `GRAPEJUICE`) or a part between underscores (`SUNFLOWER_OIL`); oilseed radish, creamed spinach and the like now stay with the dry silos.

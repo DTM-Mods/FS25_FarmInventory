@@ -506,6 +506,36 @@ def silo_with_only_one_station_still_takes_its_extension():
 
 
 @test
+def silo_extension_on_several_silos_counts_toward_the_first():
+    run(new_lua(), r'''
+    -- the extension's loading list (searched first) names the second silo, its unloading list the first
+    local loadA, unloadB = {}, {}
+    placeable({name = "Silo A", spec_silo = {storages = {storage({[FT.WHEAT] = 100})}, unloadingStation = {}, loadingStation = loadA}})
+    placeable({name = "Silo B", spec_silo = {storages = {storage({[FT.WHEAT] = 10})}, unloadingStation = unloadB}})
+    placeable({name = "Extension", spec_siloExtension = {storage = {fillLevels = {[FT.WHEAT] = 50},
+        loadingStations = {[unloadB] = unloadB}, unloadingStations = {[loadA] = loadA}}}})
+    local locations = FarmInventory.getOwnLocations(1)
+    eq(names(locations), "silo:Silo A, silo:Silo B", "STOCK-015 locations")
+    eq(locations[1].levels[FT.WHEAT], 150, "STOCK-015 the extension counts toward the first silo")
+    eq(locations[2].levels[FT.WHEAT], 10, "STOCK-015 the second silo keeps only its own wheat")
+
+    -- many silos in one station list: still the first placed one, whatever order pairs() gives
+    g_currentMission.placeableSystem.placeables = {}
+    local stations = {}
+    for i = 1, 20 do
+        local station = {}
+        stations[station] = station
+        placeable({name = "Silo " .. i, spec_silo = {storages = {storage({[FT.BARLEY] = 1})}, loadingStation = station}})
+    end
+    placeable({name = "Big Extension", spec_siloExtension = {storage = {fillLevels = {[FT.BARLEY] = 9}, loadingStations = stations}}})
+    locations = FarmInventory.getOwnLocations(1)
+    eq(#locations, 20, "STOCK-015 no location of its own")
+    eq(locations[1].levels[FT.BARLEY], 10, "STOCK-015 the first of 20 connected silos takes the extension")
+    for i = 2, 20 do eq(locations[i].levels[FT.BARLEY], 1, "STOCK-015 silo " .. i .. " keeps only its own barley") end
+    ''')
+
+
+@test
 def feeding_robot_rows_from_every_known_field_layout():
     run(new_lua(), r'''
     local robot = {unloadingSpots = {
@@ -1306,6 +1336,21 @@ def tab_width_leftover_tab_and_click_fallback():
     frame.productList.selectedSectionIndex, frame.productList.selectedIndex = 3, 3
     frame:onFrameClose()
     eq(frame.productList.selectedSectionIndex .. "." .. frame.productList.selectedIndex, "1.1", "TAB-020 first row of the full list")
+
+    -- closing with a good the full list has twice (WHEAT also in the second section): its first place
+    frame = newFrame()
+    table.insert(frame.fillTypes[2], ft("WHEAT"))
+    frame:onFrameOpen(); frame.sptTab.onClickCallback()
+    eq(frame.fillTypes[1][1], ft("WHEAT"), "TAB-020 WHEAT first in the farm's list")
+    frame.productList.selectedSectionIndex, frame.productList.selectedIndex = 1, 1
+    frame:onFrameClose()
+    eq(frame.productList.selectedSectionIndex .. "." .. frame.productList.selectedIndex, "1.1", "TAB-020 a good listed twice: its first place")
+
+    -- the width is measured on the text the tab shows, not on a source text the clone kept from PRICES
+    frame = newFrame()
+    frame.subCategoryTabs[1].sourceText = "Prices"
+    frame:onFrameOpen()
+    ok(math.abs(frame.sptTab.size[1] - 0.196) < 1e-9, "TAB-002 width of the shown text INVENTORY, got " .. frame.sptTab.size[1])
     ''')
 
 
@@ -1333,6 +1378,29 @@ def game_functions_run_before_or_after_the_mod():
 
 
 # ----------------------------------------------------------------------------------------------- more hiding cases
+@test
+def show_hidden_lasts_for_the_savegame_only():
+    run(new_lua(), r'''
+    standardFarm()
+    XML_STORE[HIDDEN_XML] = {SILO_KEY}
+    local frame = openInventory()
+    FarmInventory.toggleShowHidden(frame)
+    ok(frame.sptShowHidden, "HIDE-005 SHOW HIDDEN on")
+    frame:onFrameClose()
+    frame:onFrameOpen(); frame.sptTab.onClickCallback()
+    ok(frame.sptShowHidden, "HIDE-005 SHOW HIDDEN stays on after closing and opening the menu")
+    eq(#frame.fillTypes, 6, "HIDE-005 the hidden silo still listed after reopening")
+
+    -- the next savegame in the same game session (the menu frame stays): off again
+    g_inGameMenu = {pageStatistics = frame}
+    fire("deleteMap")
+    fire("loadMap", "map")
+    frame:onFrameOpen(); frame.sptTab.onClickCallback()
+    ok(not frame.sptShowHidden, "HIDE-005 SHOW HIDDEN off in the next savegame")
+    eq(sections(frame), "MILK / HAY,SILAGE,TMR / SILAGE / FLOUR / MILK", "HIDE-005 the hidden silo left out in the next savegame")
+    ''')
+
+
 @test
 def hiding_needs_a_selected_location_and_reads_the_saved_list():
     run(new_lua(), r'''
@@ -1592,6 +1660,12 @@ def moddesc_declares_the_mod():
         lines = root.findtext("description/" + lang).strip().splitlines()
         assert lines[0].startswith(words[0]) and lines[1].startswith(words[1]) and lines[2] == github, \
             "MOD-003 first lines of the %s description: %s" % (lang, lines[:3])
+
+    for element in root.find("description"):
+        text = element.text or ""
+        for name in ("INVENTORY", "HIDE", "SHOW HIDDEN"):
+            assert name in text, "MOD-006 the %s description names %s" % (element.tag, name)
+        assert re.search(r"(?<![A-Za-z])(?<!Farm )Inventory(?![A-Za-z])", text) is None,             "MOD-006 the %s description calls the tab 'Inventory'" % element.tag
 
     assert root.find("actions") is None and root.find("inputBinding") is None, "MOD-004 no actions or input bindings"
 

@@ -11,6 +11,9 @@ game's modSettings folder, not in the savegame.
 - **HIDE-003** Hidden locations are left out of the list; with SHOW HIDDEN on they are listed with "(HIDDEN)" in
   their heading (see LIST-010). SHOW HIDDEN is off when the menu is first used and toggles the list at once.
 - **HIDE-004** Without a selected location (Show Stations, no list, or a list the game rebuilt) HIDE does nothing.
+- **HIDE-005** SHOW HIDDEN stays as the player set it while the savegame is loaded, also when the menu is closed and
+  opened again; after the map unloads it is off again, so the next savegame in the same game session starts with
+  hidden locations left out.
 
 ## Buttons
 - **HIDE-010** While the tab is on and outside Show Stations, the PRICES sub-tab's bottom bar gets HIDE (UNHIDE

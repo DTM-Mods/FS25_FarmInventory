@@ -15,6 +15,8 @@ and what the mod does in multiplayer.
 - **MOD-004** The mod has no key bindings of its own: modDesc.xml declares no actions and no input bindings.
 - **MOD-005** The diagnostic script `scripts/SiloPricesDiag.lua` is not loaded (modDesc.xml doesn't name it) and
   not shipped (`.modignore` leaves it out); it still compiles.
+- **MOD-006** Every description names the tab and its buttons as the game shows them, in capitals: INVENTORY,
+  HIDE and SHOW HIDDEN; none calls the tab "Inventory".
 
 ## Texts
 - **MOD-010** `translations/l10n_en.xml` has every text the scripts use, in English: INVENTORY, "No goods stored in

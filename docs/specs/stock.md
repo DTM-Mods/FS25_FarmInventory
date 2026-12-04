@@ -30,6 +30,8 @@ Show Stations and the hidden list all build on these locations.
   ETHANOL (also on maps without categories): GOATMILK, GRAPEJUICE and SUNFLOWER_OIL are liquids, OILSEEDRADISH,
   CREAMEDSPINACH and WATERMELON are not. A fill type the game doesn't know is not a liquid, and without a fill type
   manager nothing is.
+- **STOCK-015** A silo extension connected to several own silos is added into only one of them: the first in the
+  placeable system's order, whatever order its station lists give.
 
 ## Bunker silos
 - **STOCK-020** A bunker silo is one BUNKER SILO location holding its `fillLevel` of one good: the input fill type

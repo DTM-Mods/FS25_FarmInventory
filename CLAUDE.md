@@ -2,12 +2,14 @@
 
 Farming Simulator 25 mod by PropaineX. Adds an **INVENTORY** tab next to PRICES in the in-game
 Prices menu that lists only goods stored in the player's own silos, with the normal market info
-(stations, prices, price history). Status: v0.1.0.0 tab tested in singleplayer (Oct 2026); v0.2.0.0 adds the silo load filter (untested); v0.3.0.0 also counts own production points (untested); v0.4.0.0 puts production goods in a PRODUCTIONS
-section and writes the stored amount into every row (untested).
+(stations, prices, price history). Current version: see `<version>` in modDesc.xml and PATCH_NOTES.md (1.0.0.x,
+released). Requirements: `docs/specs/` (SDD); offline tests: `tests/`.
+History: v0.1.0.0 tab tested in singleplayer (Oct 2026); v0.2.0.0 added the silo load filter; v0.3.0.0 own
+production points; v0.4.0.0 the stored amount in every row.
 Renamed from SiloPricesTab to MySiloPricesTab on 2026-10-19, then to FarmInventory on 2026-10-29 (v0.5.0.0, names only on top of the 0.4.3.0 code: folder, files, Lua global `FarmInventory`, title "Farm Inventory Plus", tab label "INVENTORY", zip `FS25_FarmInventory.zip`). Plans for the per-location list: see HANDOFF_2026-10-29.md.
 
 ## Files
-- `modDesc.xml` - mod descriptor (descVersion 115). Icon is `icon_farmInventory.dds`.
+- `modDesc.xml` - mod descriptor (descVersion 116). Icon is `icon_farmInventory.dds`.
 - `scripts/FarmInventory.lua` - the INVENTORY prices tab.
 - `scripts/SiloLoadFilter.lua` - (v0.2.0.0) the R fill-type list at a silo/load trigger only shows goods in stock
   (>= 0.5 L). Wraps `LoadTrigger.toggleLoading` and swaps `source.getAllFillLevels` for a filtered version while it
@@ -23,6 +25,8 @@ Renamed from SiloPricesTab to MySiloPricesTab on 2026-10-19, then to FarmInvento
 - `tools/make_icons.ps1 -OutDir <dir>` - System.Drawing script that drew the icon options (B was chosen).
 
 ## Build / test loop
+0. Offline first: `python tests/test_offline.py` and `python ..\.github\ci\spec_coverage.py --strict` (both in the
+   mod's folder; CI runs them on every build). Every change starts in `docs/specs/`.
 1. Game must be fully closed (it locks the zip).
 2. `powershell -ExecutionPolicy Bypass -File tools\build.ps1`
 3. User enables the mod for the savegame, tests, quits.
@@ -34,7 +38,7 @@ Renamed from SiloPricesTab to MySiloPricesTab on 2026-10-19, then to FarmInvento
   sub-tab `SUB_CATEGORY.PRICES = 1`. Product list data is `frame.fillTypes` = one array per
   section (1 = crops, 2 = other); entries are fill type objects (`.index`).
 - No new paging state is added because FS25_SortableVehicleTabbing (installed) uses index 6+. Instead
-  the MY SILOS button is a clone of the PRICES tab button. Clicking it sets `frame.sptActive`, runs
+  the INVENTORY button is a clone of the PRICES tab button. Clicking it sets `frame.sptActive`, runs
   the game's own PRICES click handler, and then swaps `frame.fillTypes` for a filtered copy.
   Clicking PRICES, changing tab, or closing the menu restores the full list.
 - (v0.5.0.0) Own stock = `FarmInventory.getOwnLocations(farmId)`: one location per placeable owned by the farm, in
@@ -78,8 +82,9 @@ Renamed from SiloPricesTab to MySiloPricesTab on 2026-10-19, then to FarmInvento
   the full list goes back silently and is reloaded on the next open (fix for close lag / double Esc / dead wheel).
 
 ## Known gaps / ideas
-- Gamepad shoulder-button paging cannot reach the MY SILOS tab (mouse click only).
-- English only; add `translations/l10n_<lang>.xml` for more languages.
-- Multiplayer not tested.
+- Gamepad shoulder-button paging cannot reach the INVENTORY tab (mouse click only).
+- In-game texts English only (the modDesc description is in all 27 languages); add
+  `translations/l10n_<lang>.xml` for more languages.
+- Multiplayer: amounts checked on a client in MP on 2026-10-20 (v0.4.0.0); MOD-031 stays [manual].
 
 - ZIPPING (user rule, 2026-11-09, every AI, every mod): build EVERY zip with `python -I "MOD PROJECTS\Library\_FS25Knowledge\tools\build_zip.py" <modFolder> <out.zip>`. NEVER use PowerShell Compress-Archive (it writes backslash paths). Then list the zip and confirm no `\` in any entry.

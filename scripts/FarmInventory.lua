@@ -234,7 +234,7 @@ function FarmInventory.getOwnLocations(farmId)
     end
 
     local silos, robots, bunkers, productions, animals = {}, {}, {}, {}, {}
-    local siloByStation = {} -- a silo's loading/unloading station -> its location
+    local siloByStation = {} -- a silo's loading/unloading station -> its number in silos (placeable order)
     local extensions = {}
     for _, placeable in ipairs(placeableSystem.placeables) do
         if placeable:getOwnerFarmId() == farmId then
@@ -244,11 +244,11 @@ function FarmInventory.getOwnLocations(farmId)
                 for _, storage in ipairs(siloSpec.storages or {}) do
                     addStorage(location, storage)
                 end
+                table.insert(silos, location)
                 -- pairs: ipairs would stop at a missing loading station and leave the unloading station out
                 for _, station in pairs({siloSpec.loadingStation, siloSpec.unloadingStation}) do
-                    siloByStation[station] = location
+                    siloByStation[station] = #silos
                 end
-                table.insert(silos, location)
             end
             if placeable.spec_siloExtension ~= nil and placeable.spec_siloExtension.storage ~= nil then
                 table.insert(extensions, placeable)
@@ -299,15 +299,20 @@ function FarmInventory.getOwnLocations(farmId)
         end
     end
 
-    -- a silo extension counts toward the silo whose stations it is connected to, else it shows on its own
+    -- a silo extension counts toward the silo whose stations it is connected to, else it shows on its own; one
+    -- connected to several silos counts toward the first of them in placeable order (not the first pairs() finds)
     for _, placeable in ipairs(extensions) do
         local storage = placeable.spec_siloExtension.storage
-        local location = nil
+        local siloIndex = nil
         for _, stations in ipairs({storage.loadingStations or {}, storage.unloadingStations or {}}) do
             for station in pairs(stations) do
-                location = location or siloByStation[station]
+                local candidate = siloByStation[station]
+                if candidate ~= nil and (siloIndex == nil or candidate < siloIndex) then
+                    siloIndex = candidate
+                end
             end
         end
+        local location = siloIndex ~= nil and silos[siloIndex] or nil
         if location == nil then
             location = newLocation("silo", placeable)
             table.insert(silos, location)
@@ -704,14 +709,16 @@ function FarmInventory.deactivate(frame, closing)
         -- keep the list's selection inside the full list without firing a selection change
         local list = frame.productList
         if list ~= nil and frame.fillTypes ~= nil then
-            local section, index = 1, 1
+            -- its first place, like selectEntry, when the full list has it twice
+            local section, index = nil, nil
             for s, entries in ipairs(frame.fillTypes) do
                 for i, candidate in ipairs(entries) do
-                    if candidate == selected then
+                    if section == nil and candidate == selected then
                         section, index = s, i
                     end
                 end
             end
+            section, index = section or 1, index or 1
             list.selectedSectionIndex = section
             list.selectedIndex = index
         end
@@ -761,7 +768,8 @@ local function fitTabWidth(tab)
         return
     end
     setTextBold(tab.textBold)
-    local textWidth = getTextWidth(tab.textSize, tab.sourceText or tab.text or "") + 0.001
+    -- the text as shown (the game may upper-case it), not the source text it was set from
+    local textWidth = getTextWidth(tab.textSize, tab.text or tab.sourceText or "") + 0.001
     setTextBold(false)
     local iconSize = tab.getIconSize ~= nil and tab:getIconSize() or 0
     local width = iconSize + textWidth + (tab.fitExtraWidth or 0)
@@ -835,6 +843,7 @@ end
 
 function FarmInventory.teardown(frame)
     FarmInventory.deactivate(frame, true)
+    frame.sptShowHidden = nil -- SHOW HIDDEN starts off again in the next savegame
     local pricesTab = frame.subCategoryTabs ~= nil and frame.subCategoryTabs[PRICES] or nil
     if pricesTab ~= nil then
         restoreFields(pricesTab)

@@ -80,6 +80,12 @@ The version is in `modDesc.xml`; [PATCH_NOTES.md](PATCH_NOTES.md) has the histor
 `modDesc.xml` uses descVersion 116 (game 1.25.1.0; the GIANTS TestRunner 0.9.24 rejects older values). Check the
 `ModDesc Version` line in the game's `log.txt` after a game update.
 
+### Tests
+
+The requirements are in [docs/specs](docs/specs/README.md). `python tests/test_offline.py` runs the offline tests
+(Python with `lupa`, a stubbed game engine) and `python ../.github/ci/spec_coverage.py --strict` checks that every
+requirement is tested; every build runs both.
+
 </details>
 
 ---
