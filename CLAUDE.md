@@ -55,7 +55,8 @@ Renamed from SiloPricesTab to MySiloPricesTab on 2026-10-19, then to FarmInvento
   `placeable["spec_FS25_PigBarnWithRobot.pigFeedRobot"].groups` (.hopper.marker, .fillLevel, .capacity); its robot spots only copy
   them for the look, so that spec is read instead.
   A silo extension (`spec_siloExtension.storage`) is added into the silo whose loadingStation/unloadingStation is in
-  its `storage.loadingStations` / `unloadingStations` (keyed by station, Storage.lua:527); unconnected ones show as
+  its `storage.loadingStations` / `unloadingStations` (keyed by station, Storage.lua:527; connected to several silos,
+  it goes to the first placed one, STOCK-015); unconnected ones show as
   their own SILO. Headings "SILO  |  <placeable:getName()>"; empty locations are left out.
 - User's milk silo (NF Marsch savegame1) = `FS25_Fed_Mods_Pack/Lager_Fluessigkeiten.xml`, a plain spec_silo.
 - Class hooks dispatch through `InGameMenuStatisticsFrame.sptHandler` (cleared in `deleteMap`)

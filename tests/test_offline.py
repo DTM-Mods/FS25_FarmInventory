@@ -1665,7 +1665,8 @@ def moddesc_declares_the_mod():
         text = element.text or ""
         for name in ("INVENTORY", "HIDE", "SHOW HIDDEN"):
             assert name in text, "MOD-006 the %s description names %s" % (element.tag, name)
-        assert re.search(r"(?<![A-Za-z])(?<!Farm )Inventory(?![A-Za-z])", text) is None,             "MOD-006 the %s description calls the tab 'Inventory'" % element.tag
+        assert re.search(r"(?<![A-Za-z])(?<!Farm )Inventory(?![A-Za-z])", text) is None, \
+            "MOD-006 the %s description calls the tab 'Inventory'" % element.tag
 
     assert root.find("actions") is None and root.find("inputBinding") is None, "MOD-004 no actions or input bindings"
 
