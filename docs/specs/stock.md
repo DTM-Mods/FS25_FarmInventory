@@ -25,9 +25,11 @@ Show Stations and the hidden list all build on these locations.
 - **STOCK-013** A silo whose every stored good is a liquid comes after all other silos (liquid storage right after
   the dry silos); a silo with nothing stored counts as dry.
 - **STOCK-014** A fill type is a liquid when the map's `LIQUID` fill type category has it, or else when its name
-  contains MILK, WATER, DIESEL, HERBICIDE, LIQUIDFERTILIZER, LIQUIDLIME, LIQUIDMANURE, DIGESTATE, DEF, METHANE,
-  OIL, SYRUP, JUICE, WHEY, CREAM, VINEGAR, BRINE, SLURRY or ETHANOL (also on maps without categories). A fill type
-  the game doesn't know is not a liquid, and without a fill type manager nothing is.
+  is, ends with, or has as a part between underscores one of MILK, WATER, DIESEL, HERBICIDE, LIQUIDFERTILIZER,
+  LIQUIDLIME, LIQUIDMANURE, DIGESTATE, DEF, METHANE, OIL, SYRUP, JUICE, WHEY, CREAM, VINEGAR, BRINE, SLURRY or
+  ETHANOL (also on maps without categories): GOATMILK, GRAPEJUICE and SUNFLOWER_OIL are liquids, OILSEEDRADISH,
+  CREAMEDSPINACH and WATERMELON are not. A fill type the game doesn't know is not a liquid, and without a fill type
+  manager nothing is.
 
 ## Bunker silos
 - **STOCK-020** A bunker silo is one BUNKER SILO location holding its `fillLevel` of one good: the input fill type

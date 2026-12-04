@@ -39,8 +39,9 @@ headings and the amount texts.
 ## Serving the list
 - **LIST-030** Only the product list is served from the filtered list (number of sections and rows, headings,
   rows), and only while the tab is on, outside Show Stations and while the game hasn't changed the list (the frame's
-  list is still the mod's filtered table and each of its sections has as many rows as when it was filtered); any
-  other list or state gets the game's own functions.
+  list is still the mod's filtered table, with as many sections as when it was filtered, and every row still holds
+  the entry it was filtered with: an entry replaced in place or a section added is a changed list); any other list
+  or state gets the game's own functions.
 - **LIST-031** A section that isn't there has no rows.
 - **LIST-032** When the game rebuilds its list while the tab is on, the next frame filters the new list (which
   becomes the full list to put back) and reloads it.

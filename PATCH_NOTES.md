@@ -4,6 +4,11 @@
 
 # Patch notes
 
+## 1.0.0.5
+
+- Fix: a silo holding oilseed radish was sorted with the liquid tanks, because "OIL" is part of its name. A good counts as a liquid by its name only when the liquid's name is the whole name, its end (`GOATMILK`, `GRAPEJUICE`) or a part between underscores (`SUNFLOWER_OIL`); oilseed radish, creamed spinach and the like now stay with the dry silos.
+- Fix: when the game replaced a row of the Prices list in place, the Inventory tab could keep showing its old, out-of-date list. Any changed row (or an added section) now makes the tab filter the game's list again.
+
 ## 1.0.0.4
 
 - Fix: a silo extension attached to a silo that has only an unloading point (or only a loading point) is counted into that silo instead of showing as a separate silo.

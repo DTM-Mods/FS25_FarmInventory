@@ -635,6 +635,18 @@ def list_data_source_serves_the_filtered_list_only_for_the_product_list():
     table.insert(frame.fillTypes[1], ft("HAY"))
     eq(frame:getTitleForSectionHeader(list, 1), "GAME SECTION 1", "LIST-030 list changed by the game")
     eq(frame:getNumberOfItemsInSection(list, 1), 2, "LIST-030 items from the game")
+
+    -- an entry replaced in place (same number of rows) and a section added are changes too
+    frame = openInventory()
+    list = frame.productList
+    local entries = frame.fillTypes[1]
+    entries[1] = ft("BARLEY")
+    eq(#entries, 1, "LIST-030 the section keeps its number of rows")
+    eq(frame:getTitleForSectionHeader(list, 1), "GAME SECTION 1", "LIST-030 an entry replaced in place: the game's list")
+    frame = openInventory()
+    list = frame.productList
+    table.insert(frame.fillTypes, {ft("HAY")})
+    eq(frame:getTitleForSectionHeader(list, 1), "GAME SECTION 1", "LIST-030 a section added: the game's list")
     ''')
 
 
@@ -1117,6 +1129,16 @@ def stock_names_amounts_and_liquid_order():
     g_fillTypeManager.fillTypes[50] = {index = 50, name = "SUNFLOWER_OIL"}
     g_fillTypeManager.categoryNameToFillTypes = {}
     ok(FarmInventory.isLiquid(50), "STOCK-014 a name holding OIL is a liquid")
+    -- whole name, its end or a part between underscores; a liquid word elsewhere in the name doesn't count
+    local liquidByName = {OIL = true, GOATMILK = true, GRAPEJUICE = true, SALT_WATER = true, MILK_BOTTLED = true,
+        LIQUIDMANURE = true, OILSEEDRADISH = false, CREAMEDSPINACH = false, WATERMELON = false, TOILETPAPER = false,
+        DEFENDER = false}
+    local index = 60
+    for name, isLiquid in pairs(liquidByName) do
+        index = index + 1
+        g_fillTypeManager.fillTypes[index] = {index = index, name = name}
+        eq(FarmInventory.isLiquid(index), isLiquid, "STOCK-014 " .. name .. (isLiquid and " is" or " is not") .. " a liquid")
+    end
     g_fillTypeManager = nil
     ok(not FarmInventory.isLiquid(FT.MILK), "STOCK-014 without a fill type manager nothing is a liquid")
     ''')
@@ -1423,6 +1445,24 @@ def inventory_clicked_twice_keeps_the_prices_header():
 
 
 @test
+def an_entry_replaced_in_place_is_filtered_again():
+    run(new_lua(), r'''
+    standardFarm()
+    local frame = openInventory()
+    frame:update(16)
+    eq(calls("reloadData"), 1, "LIST-032 no reload while nothing changed")
+    -- the game replaces an entry of the filtered list in place (same number of rows): the next frame filters again
+    local changed = frame.fillTypes
+    changed[1][1] = ft("CANOLA")
+    frame:update(16)
+    eq(calls("reloadData"), 2, "LIST-030 LIST-032 an entry replaced in place is filtered again")
+    ok(frame.sptFullFillTypes == changed and frame.fillTypes ~= changed, "LIST-032 the changed list is the full list now")
+    frame:update(16)
+    eq(calls("reloadData"), 2, "LIST-030 then it is the mod's list again: no further reload")
+    ''')
+
+
+@test
 def switching_off_keeps_a_list_the_game_rebuilt():
     run(new_lua(), r"""
     standardFarm()
@@ -1439,6 +1479,12 @@ def switching_off_keeps_a_list_the_game_rebuilt():
     frame:onFrameClose()
     ok(frame.fillTypes == filtered and frame.fillTypes ~= full, "LIST-034 a list the game changed stays after closing the menu")
     eq(frame.sptFullFillTypes, nil, "LIST-034 the old full list is dropped")
+    -- an entry the game replaced in place, then the menu closes: the game's list stays too
+    frame = openInventory()
+    filtered, full = frame.fillTypes, frame.sptFullFillTypes
+    filtered[1][1] = ft("CANOLA")
+    frame:onFrameClose()
+    ok(frame.fillTypes == filtered and frame.fillTypes ~= full, "LIST-030 LIST-034 a list with an entry replaced in place stays after closing the menu")
     """)
 
 

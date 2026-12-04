@@ -50,6 +50,20 @@ FarmInventory.MIN_LEVEL = 0.5
 FarmInventory.LIQUID_NAMES = {"MILK", "WATER", "DIESEL", "HERBICIDE", "LIQUIDFERTILIZER", "LIQUIDLIME", "LIQUIDMANURE",
     "DIGESTATE", "DEF", "METHANE", "OIL", "SYRUP", "JUICE", "WHEY", "CREAM", "VINEGAR", "BRINE", "SLURRY", "ETHANOL"}
 
+-- true when a liquid name is the whole name, its end (GOATMILK, GRAPEJUICE) or a part between underscores
+-- (SUNFLOWER_OIL, SALT_WATER); a name that only holds it elsewhere (OILSEEDRADISH, CREAMEDSPINACH) is not a liquid
+function FarmInventory.isLiquidName(name, part)
+    if name == part or string.sub(name, -string.len(part)) == part then
+        return true
+    end
+    for token in string.gmatch(name, "[^_]+") do
+        if token == part then
+            return true
+        end
+    end
+    return false
+end
+
 -- true for milk, water, fuels, sprays ...: the game's LIQUID category if the map has one, else by fill type name
 function FarmInventory.isLiquid(fillTypeIndex)
     local manager = g_fillTypeManager
@@ -62,7 +76,7 @@ function FarmInventory.isLiquid(fillTypeIndex)
         return false
     end
     for _, part in ipairs(FarmInventory.LIQUID_NAMES) do
-        if string.find(name, part, 1, true) ~= nil then
+        if FarmInventory.isLiquidName(name, part) then
             return true
         end
     end
@@ -335,15 +349,23 @@ end
 -- Filtered list data
 ---------------------------------------------------------------------------------------------
 
--- False once the game replaced or rebuilt frame.fillTypes while the tab was active
+-- False once the game replaced, rebuilt or changed frame.fillTypes while the tab was active: another table, another
+-- number of sections or rows, or another entry in any row (sptFilteredRows is a copy of every row as filtered)
 local function isFilterIntact(frame)
     local filtered = frame.sptFilteredFillTypes
-    if filtered == nil or frame.fillTypes ~= filtered then
+    local rows = frame.sptFilteredRows
+    if filtered == nil or rows == nil or frame.fillTypes ~= filtered or #filtered ~= #rows then
         return false
     end
-    for section, count in ipairs(frame.sptFilteredCounts) do
-        if filtered[section] == nil or #filtered[section] ~= count then
+    for section, entries in ipairs(rows) do
+        local current = filtered[section]
+        if type(current) ~= "table" or #current ~= #entries then
             return false
+        end
+        for index, entry in ipairs(entries) do
+            if current[index] ~= entry then
+                return false
+            end
         end
     end
     return true
@@ -386,7 +408,7 @@ local function restoreFillTypes(frame)
         frame.fillTypes = frame.sptFullFillTypes
     end
     frame.sptFilteredFillTypes = nil
-    frame.sptFilteredCounts = nil
+    frame.sptFilteredRows = nil
     frame.sptFullFillTypes = nil
     frame.sptLocations = nil
 end
@@ -405,7 +427,7 @@ function FarmInventory.applyFilter(frame)
     -- except feeding robots, which list every bin.
     local minLevel = FarmInventory.MIN_LEVEL
     -- hidden locations are left out, unless SHOW HIDDEN is on
-    local filtered, counts, locations, total = {}, {}, {}, 0
+    local filtered, filteredRows, locations, total = {}, {}, {}, 0
     local hiddenCount = 0
     for _, location in ipairs(FarmInventory.getOwnLocations(getPlayerFarmId(frame))) do
         local entries = {}
@@ -448,14 +470,18 @@ function FarmInventory.applyFilter(frame)
         if #entries > 0 then
             table.insert(filtered, entries)
             table.insert(locations, location)
-            counts[#filtered] = #entries
+            local copy = {}
+            for index, entry in ipairs(entries) do
+                copy[index] = entry
+            end
+            filteredRows[#filtered] = copy
             total = total + #entries
         end
     end
 
     frame.sptFullFillTypes = full
     frame.sptFilteredFillTypes = filtered
-    frame.sptFilteredCounts = counts
+    frame.sptFilteredRows = filteredRows
     frame.sptLocations = locations
     frame.sptHiddenCount = hiddenCount
     frame.fillTypes = filtered
