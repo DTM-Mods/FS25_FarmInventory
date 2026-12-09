@@ -82,6 +82,15 @@ Renamed from SiloPricesTab to MySiloPricesTab on 2026-10-19, then to FarmInvento
   (getMenuButtonInfo returns menuButtonInfo[state]). On menu close (onFrameClose) nothing is rebuilt and no events fire:
   the full list goes back silently and is reloaded on the next open (fix for close lag / double Esc / dead wheel).
 
+- (v1.1.0.0, untested) STORAGE locations (STOCK-025/026): a production point (any mod) whose every
+  `productionPoint.productions[i]` has the same set of `inputs[j].type` as `outputs[j].type` is kind "storage"
+  (heading `STORAGE | <name>`, text `ui_sptStorage`), listed after the liquid silos and before the feeding robots,
+  with every good in its storage. User asked for it for the Fed Mods Pack Bale Storage (`ballenlager2.xml`, 8M straw
+  / 6M silage), then "all buildings like that". Matches in the user's mods: Fed Mods Pack ballenlager 1-3,
+  holzlager(XL), Tanke; Fed Produktions Pack Zentrallager_*; FS25_LogisticsHub depot_food/depot_goods.
+  A storage section also lists goods not in the game's price list (no buyer: straw, hay...) as their fill type,
+  sorted by title after the priced rows, with price texts cleared (`location.noPrice`, LIST-007/024).
+
 ## Known gaps / ideas
 - Gamepad shoulder-button paging cannot reach the INVENTORY tab (mouse click only).
 - In-game texts English only (the modDesc description is in all 27 languages); add

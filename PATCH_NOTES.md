@@ -4,6 +4,11 @@
 
 # Patch notes
 
+## 1.1.0.0
+
+- New: storage buildings get their own STORAGE heading, right after the silos (after the liquid tanks, before the feeding robots). A storage building is a production point in which every production line puts out the same goods it takes in: it only stores goods or changes their shape, never turns one good into another. Examples: the Fed Mods Pack Bale Storages (bales in, loose goods out and back), Wood Storages and diesel filling station, the Fed Produktions Pack central warehouses and the Logistics Hub depots. These used to show under PRODUCTION.
+- A STORAGE section lists every good stored there from half a liter. A good that no station on the map buys (straw, hay, silage, ...) now gets a row too, with its amount and the price columns blank; before, it was left out of the list.
+
 ## 1.0.0.6
 
 - Fix: a silo extension connected to two of your silos was counted into whichever one the game happened to give first; it now always goes to the first placed of them.

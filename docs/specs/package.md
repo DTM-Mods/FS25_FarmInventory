@@ -20,7 +20,7 @@ and what the mod does in multiplayer.
 
 ## Texts
 - **MOD-010** `translations/l10n_en.xml` has every text the scripts use, in English: INVENTORY, "No goods stored in
-  your silos, productions or animal pens.", SILO, FEEDING ROBOT, BUNKER SILO, PRODUCTION, ANIMALS, HIDE, UNHIDE,
+  your silos, productions or animal pens.", SILO, STORAGE, FEEDING ROBOT, BUNKER SILO, PRODUCTION, ANIMALS, HIDE, UNHIDE,
   SHOW HIDDEN, HIDE HIDDEN and HIDDEN.
 
 ## Loading

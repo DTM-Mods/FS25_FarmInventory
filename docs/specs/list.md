@@ -16,13 +16,17 @@ headings and the amount texts.
 - **LIST-004** A feeding robot's section lists every bin in bin order, empty ones too, each with the game's price
   list entry of its good, or the good's fill type when the price list doesn't have it; a bin whose good neither
   has is left out, and the remaining bins stay matched to their rows.
+- **LIST-007** A STORAGE section (STOCK-025) also lists the goods it holds 0.5 liters or more of that the game's
+  price list doesn't have (no station on the map buys them), each as its fill type, after the price list's rows and
+  sorted by the good's title; a good the fill type manager doesn't know is left out. Other kinds of location list
+  only price list entries (LIST-002).
 - **LIST-005** Without list data (no `fillTypes` on the frame) nothing is listed and nothing is swapped.
 - **LIST-006** Filtering again while the filtered list is in place starts from the game's full list again, which
   stays the list that is put back.
 
 ## Headings
-- **LIST-010** A section's heading is `<KIND>  |  <location name>` with the kinds SILO, FEEDING ROBOT, BUNKER SILO,
-  PRODUCTION and ANIMALS; a hidden location that is shown gets `  (HIDDEN)` after it.
+- **LIST-010** A section's heading is `<KIND>  |  <location name>` with the kinds SILO, STORAGE, FEEDING ROBOT,
+  BUNKER SILO, PRODUCTION and ANIMALS; a hidden location that is shown gets `  (HIDDEN)` after it.
 
 ## Amounts
 - **LIST-020** After the game fills a row, the row's stored amount text shows the amount of that good in that
@@ -34,6 +38,9 @@ headings and the amount texts.
 - **LIST-022** A feeding robot row shows `<fill level> / <capacity>`, the fill level in the game's number format
   and the capacity in its volume format, both without decimals (`107,103 / 120,000 l`), and every other text of
   the row except the good's name is cleared (no prices).
+- **LIST-024** A STORAGE row of a good not in the price list (LIST-007) shows its amount as in LIST-020, and every
+  other text of the row except the good's name is cleared (no prices); its rows of goods in the price list keep the
+  game's prices.
 - **LIST-023** The game's own row function always runs first and its result is returned.
 
 ## Serving the list

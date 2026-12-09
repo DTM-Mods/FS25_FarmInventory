@@ -473,6 +473,78 @@ def production_lists_only_its_outputs():
 
 
 @test
+def storage_building_is_a_production_that_only_passes_goods_through():
+    run(new_lua(), r'''
+    local function line(fillTypes, outTypes)
+        local inputs, outputs = {}, {}
+        for _, t in ipairs(fillTypes) do inputs[#inputs + 1] = {type = t, amount = 50000} end
+        for _, t in ipairs(outTypes or fillTypes) do outputs[#outputs + 1] = {type = t, amount = 50000} end
+        return {inputs = inputs, outputs = outputs}
+    end
+    -- Bale Storage: straw in -> straw out, hay in -> hay out, wheat (two lines of it) -> wheat
+    local bale = {storage = storage({[FT.HAY] = 286744, [FT.WHEAT] = 10, [FT.SILAGE] = 0}),
+        outputFillTypeIds = {[FT.HAY] = true}, productions = {line({FT.HAY}), line({FT.WHEAT, FT.WHEAT}, {FT.WHEAT})}}
+    placeable({name = "Bale Storage", xml = "mods/FS25_Fed_Mods_Pack/ballenlager2.xml", spec_productionPoint = {productionPoint = bale}})
+    placeable({name = "Mill", spec_productionPoint = {productionPoint = {storage = storage({[FT.FLOUR] = 5}),
+        outputFillTypeIds = {[FT.FLOUR] = true}, productions = {line({FT.WHEAT}, {FT.FLOUR})}}}})
+    placeable({name = "Hub", xml = "mods/FS25_LogisticsHub/placeables/depot_food.xml", spec_productionPoint = {productionPoint = {
+        storage = storage({[FT.FLOUR] = 7}), productions = {line({FT.FLOUR})}}}})
+    placeable({name = "Liquid Tank", spec_silo = {storages = {storage({[FT.MILK] = 9})}}})
+    placeable({name = "Farm Silo", spec_silo = {storages = {storage({[FT.WHEAT] = 9})}}})
+    placeable({name = "Barn", spec_husbandryFeedingRobot = {feedingRobot = {unloadingSpots = {{fillType = FT.HAY, fillLevel = 1, capacity = 2}}}}})
+    local locations = FarmInventory.getOwnLocations(1)
+    eq(names(locations), "silo:Farm Silo, silo:Liquid Tank, storage:Bale Storage, storage:Hub, feedingRobot:Barn, production:Mill",
+        "STOCK-025 STOCK-060 storage buildings of any mod right after the silos, before the feeding robots")
+    eq(locations[3].levels[FT.HAY], 286744, "STOCK-026 output good"); eq(locations[3].levels[FT.WHEAT], 10, "STOCK-026 every good in it")
+    eq(locations[3].levels[FT.SILAGE], nil, "STOCK-026 STOCK-005 an empty good")
+    -- not a storage: a line that makes something else, a line without inputs, an extra output, no production list
+    for _, lines in ipairs({{line({FT.HAY}), line({FT.WHEAT}, {FT.FLOUR})}, {line({}, {FT.HAY})},
+        {line({FT.HAY}, {FT.HAY, FT.WHEAT})}, {}}) do
+        bale.productions = lines
+        eq(names(FarmInventory.getOwnLocations(1)), "silo:Farm Silo, silo:Liquid Tank, storage:Hub, feedingRobot:Barn, production:Bale Storage, production:Mill",
+            "STOCK-026 a production that changes goods stays a production (" .. #lines .. " lines)")
+    end
+    bale.productions = nil
+    ok(not FarmInventory.isStorageBuilding(bale), "STOCK-026 no production list")
+    bale.productions = {line({FT.HAY})}
+    bale.storage = nil
+    eq(FarmInventory.getOwnLocations(1)[3].kind, "storage", "STOCK-026 storage without a storage")
+    eq(next(FarmInventory.getOwnLocations(1)[3].levels), nil, "STOCK-026 a storage building without a storage holds nothing")
+    ''')
+
+
+@test
+def storage_section_lists_goods_no_station_buys_without_prices():
+    run(new_lua(), r'''
+    -- TMR is not in the price list; 77 is unknown to the fill type manager; BARLEY is a residue
+    local inOut = {}
+    for _, t in ipairs({FT.TMR, FT.HAY, FT.WHEAT, FT.BARLEY}) do inOut[#inOut + 1] = {inputs = {{type = t}}, outputs = {{type = t}}} end
+    g_fillTypeManager.fillTypes[FT.TMR].title = "Aaa feed"      -- sorts first among the unpriced goods by its title
+    g_fillTypeManager.fillTypes[11] = {index = 11, name = "STRAW", title = "Straw"}
+    placeable({name = "Bale Storage", spec_productionPoint = {productionPoint = {productions = inOut,
+        storage = storage({[11] = 649113, [FT.TMR] = 5, [FT.HAY] = 571840, [FT.WHEAT] = 3, [FT.BARLEY] = 0.4, [77] = 9})}}})
+    placeable({name = "Mill", spec_productionPoint = {productionPoint = {storage = storage({[FT.TMR] = 5, [FT.FLOUR] = 2})}}})
+    local frame = openInventory()
+    local list = frame.productList
+    eq(sections(frame), "WHEAT,HAY,TMR,STRAW / FLOUR", "LIST-007 LIST-002 priced goods in list order, then unpriced ones by title; only storages")
+    eq(frame:getTitleForSectionHeader(list, 1), "STORAGE  |  Bale Storage", "LIST-010 storage title")
+    eq(frame:getNumberOfItemsInSection(list, 1), 4, "LIST-007 rows served")
+    local function cellFor(index)
+        local cell = el({elements = {txt(frame.fillTypes[1][index].title), txt("-"), txt("450"), el({elements = {txt("+3 %")}})}})
+        frame:populateCellForItemInSection(list, 1, index, cell)
+        return cell
+    end
+    local cell = cellFor(2)          -- hay: has a buyer, keeps its prices
+    eq(cell.elements[2].text, "571,840 l", "LIST-020 amount"); eq(cell.elements[3].text, "450", "LIST-024 priced row keeps its price")
+    cell = cellFor(4)                -- straw: nobody buys it
+    eq(cell.elements[1].text, "Straw", "LIST-024 name"); eq(cell.elements[2].text, "649,113 l", "LIST-024 amount")
+    eq(cell.elements[3].text, "", "LIST-024 price cleared"); eq(cell.elements[4].elements[1].text, "", "LIST-024 nested price text cleared")
+    cell = cellFor(3)
+    eq(cell.elements[2].text, "5 l", "LIST-024 amount of the first unpriced good")
+    ''')
+
+
+@test
 def silo_extension_counts_toward_its_silo():
     run(new_lua(), r'''
     local load, unload = {}, {}
@@ -1680,7 +1752,7 @@ def english_texts_cover_every_text_the_scripts_use():
     assert TEXTS == {
         "ui_sptTabLabel": "INVENTORY",
         "ui_sptNoGoods": "No goods stored in your silos, productions or animal pens.",
-        "ui_sptSilo": "SILO", "ui_sptFeedingRobot": "FEEDING ROBOT", "ui_sptBunkerSilo": "BUNKER SILO",
+        "ui_sptSilo": "SILO", "ui_sptStorage": "STORAGE", "ui_sptFeedingRobot": "FEEDING ROBOT", "ui_sptBunkerSilo": "BUNKER SILO",
         "ui_sptProduction": "PRODUCTION", "ui_sptAnimals": "ANIMALS", "ui_sptHide": "HIDE", "ui_sptUnhide": "UNHIDE",
         "ui_sptShowHidden": "SHOW HIDDEN", "ui_sptHideHidden": "HIDE HIDDEN", "ui_sptHiddenTag": "HIDDEN",
     }, "MOD-010 English texts: %s" % TEXTS

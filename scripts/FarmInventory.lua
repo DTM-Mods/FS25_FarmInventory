@@ -209,6 +209,37 @@ function FarmInventory.isHidden(location)
     return FarmInventory.hidden ~= nil and location.key ~= nil and FarmInventory.hidden[location.key] == true
 end
 
+-- A production point that only stores goods or changes their shape (Bale Storage: bales <-> loose, Wood Storage:
+-- wood -> log pallets, warehouses, logistics hubs): every production has the same goods in as out. STOCK-025
+function FarmInventory.isStorageBuilding(productionPoint)
+    if type(productionPoint.productions) ~= "table" or #productionPoint.productions == 0 then
+        return false
+    end
+    local function goods(list)
+        local set, count = {}, 0
+        for _, item in ipairs(list or {}) do
+            if item.type ~= nil and not set[item.type] then
+                set[item.type] = true
+                count = count + 1
+            end
+        end
+        return set, count
+    end
+    for _, production in ipairs(productionPoint.productions) do
+        local inputs, inputCount = goods(production.inputs)
+        local outputs, outputCount = goods(production.outputs)
+        if inputCount == 0 or inputCount ~= outputCount then
+            return false
+        end
+        for fillTypeIndex in pairs(inputs) do
+            if not outputs[fillTypeIndex] then
+                return false
+            end
+        end
+    end
+    return true
+end
+
 -- {kind, name, key, levels = fillTypeIndex -> liters}; feeding robots also have rows (see getFeedingRobotRows)
 function FarmInventory.getOwnLocations(farmId)
     local placeableSystem = g_currentMission ~= nil and g_currentMission.placeableSystem or nil
@@ -233,7 +264,7 @@ function FarmInventory.getOwnLocations(farmId)
         end
     end
 
-    local silos, robots, bunkers, productions, animals = {}, {}, {}, {}, {}
+    local silos, stores, robots, bunkers, productions, animals = {}, {}, {}, {}, {}, {}
     local siloByStation = {} -- a silo's loading/unloading station -> its number in silos (placeable order)
     local extensions = {}
     for _, placeable in ipairs(placeableSystem.placeables) do
@@ -266,7 +297,12 @@ function FarmInventory.getOwnLocations(farmId)
                 table.insert(bunkers, location)
             end
             local productionPoint = placeable.spec_productionPoint ~= nil and placeable.spec_productionPoint.productionPoint or nil
-            if productionPoint ~= nil then
+            if productionPoint ~= nil and FarmInventory.isStorageBuilding(productionPoint) then
+                -- a storage building: every good in it can be put in and taken out
+                local location = newLocation("storage", placeable)
+                addStorage(location, productionPoint.storage)
+                table.insert(stores, location)
+            elseif productionPoint ~= nil then
                 -- only the goods it makes: inputs can't be taken back out (all goods if the output list is missing)
                 local location = newLocation("production", placeable)
                 local storage = productionPoint.storage
@@ -331,7 +367,7 @@ function FarmInventory.getOwnLocations(farmId)
     end
 
     local locations = {}
-    for _, group in ipairs({drySilos, liquidSilos, robots, bunkers, productions, animals}) do
+    for _, group in ipairs({drySilos, liquidSilos, stores, robots, bunkers, productions, animals}) do
         for _, location in ipairs(group) do
             table.insert(locations, location)
         end
@@ -470,6 +506,38 @@ function FarmInventory.applyFilter(frame)
                 if fillTypeIndex ~= nil and (location.levels[fillTypeIndex] or 0) >= minLevel then
                     table.insert(entries, entry)
                 end
+            end
+        end
+        if location.kind == "storage" and not location.skip then
+            -- a storage building also lists goods no station buys (straw, hay, ...), as their fill type, by title
+            local priced = {}
+            for _, gameEntries in ipairs(full) do
+                for _, entry in ipairs(gameEntries) do
+                    local fillTypeIndex = getEntryFillTypeIndex(entry)
+                    if fillTypeIndex ~= nil then
+                        priced[fillTypeIndex] = true
+                    end
+                end
+            end
+            local unpriced = {}
+            location.noPrice = {}
+            for fillTypeIndex, level in pairs(location.levels) do
+                local fillType = not priced[fillTypeIndex] and level >= minLevel
+                    and g_fillTypeManager:getFillTypeByIndex(fillTypeIndex) or nil
+                if fillType ~= nil then
+                    table.insert(unpriced, fillType)
+                    location.noPrice[fillTypeIndex] = true
+                end
+            end
+            table.sort(unpriced, function(a, b)
+                local titleA, titleB = tostring(a.title or a.name or ""), tostring(b.title or b.name or "")
+                if titleA ~= titleB then
+                    return titleA < titleB
+                end
+                return a.index < b.index
+            end)
+            for _, fillType in ipairs(unpriced) do
+                table.insert(entries, fillType)
             end
         end
         if #entries > 0 then
@@ -1018,11 +1086,20 @@ function FarmInventory.populateCellForItemInSection(frame, superFunc, list, sect
     local title = fillType ~= nil and fillType.title or nil
     local storageText = findStorageText(cell, title)
     local row = location.rows ~= nil and location.rows[index] or nil
+    local amount = nil
     if row ~= nil then
-        -- "107,103 / 120,000 l", no prices
+        -- "107,103 / 120,000 l"
+        amount = string.format("%s / %s", g_i18n:formatNumber(row.level, 0), g_i18n:formatVolume(row.capacity, 0))
+    else
+        amount = g_i18n:formatVolume(location.levels[fillTypeIndex] or 0, 0)
+    end
+    if storageText ~= nil then
+        storageText:setText(amount)
+    end
+    if row ~= nil or (location.noPrice ~= nil and location.noPrice[fillTypeIndex]) then
+        -- feeding robot bins and goods no station buys show no prices: all but the name and the amount is cleared
         local keep = {}
         if storageText ~= nil then
-            storageText:setText(string.format("%s / %s", g_i18n:formatNumber(row.level, 0), g_i18n:formatVolume(row.capacity, 0)))
             keep[storageText] = true
         end
         local function keepName(element)
@@ -1035,8 +1112,6 @@ function FarmInventory.populateCellForItemInSection(frame, superFunc, list, sect
         end
         keepName(cell)
         clearPriceTexts(cell, keep)
-    elseif storageText ~= nil then
-        storageText:setText(g_i18n:formatVolume(location.levels[fillTypeIndex] or 0, 0))
     end
     return result
 end
@@ -1087,6 +1162,7 @@ function FarmInventory:loadMap()
         noGoods = g_i18n:getText("ui_sptNoGoods"),
         kinds = {
             silo = g_i18n:getText("ui_sptSilo"),
+            storage = g_i18n:getText("ui_sptStorage"),
             bunkerSilo = g_i18n:getText("ui_sptBunkerSilo"),
             feedingRobot = g_i18n:getText("ui_sptFeedingRobot"),
             production = g_i18n:getText("ui_sptProduction"),

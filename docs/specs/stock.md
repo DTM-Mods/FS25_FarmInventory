@@ -1,6 +1,6 @@
 # Farm stock (STOCK)
-What the mod counts as the farm's stock: one storage location per silo, feeding robot, bunker silo, production
-point and animal pen the farm owns, each with the goods it holds and their amounts in liters. The INVENTORY list,
+What the mod counts as the farm's stock: one storage location per silo, storage building, feeding robot, bunker
+silo, production point and animal pen the farm owns, each with the goods it holds and their amounts in liters. The INVENTORY list,
 Show Stations and the hidden list all build on these locations.
 
 ## Which placeables count
@@ -8,8 +8,8 @@ Show Stations and the hidden list all build on these locations.
   placeable system or without a farm id there are no locations.
 - **STOCK-002** The listed farm is the menu frame's `playerFarm.farmId`, or `g_currentMission:getFarmId()` when the
   frame has no player farm.
-- **STOCK-003** One placeable gives one location per storage spec it has (silo, bunker silo, production point,
-  feeding robot, animal pen), so a barn with a feeding robot is both a FEEDING ROBOT and an ANIMALS location.
+- **STOCK-003** One placeable gives one location per storage spec it has (silo, storage building or production
+  point, feeding robot, bunker silo, animal pen), so a barn with a feeding robot is both a FEEDING ROBOT and an ANIMALS location.
 - **STOCK-004** A location's name is the placeable's `getName()`, or an empty name when the placeable has no
   `getName`.
 - **STOCK-005** A good counts with an amount above 0 only; amounts of 0 or less and missing amounts are not
@@ -32,6 +32,18 @@ Show Stations and the hidden list all build on these locations.
   manager nothing is.
 - **STOCK-015** A silo extension connected to several own silos is added into only one of them: the first in the
   placeable system's order, whatever order its station lists give.
+
+## Storage buildings
+- **STOCK-025** A production point, from any mod, is one STORAGE location instead of a PRODUCTION when every one
+  of its productions (`productionPoint.productions[i]`) has the same goods as inputs and as outputs
+  (`inputs[j].type`, `outputs[j].type`, at least one): it only changes a good's shape (bales and loose goods, wood
+  and log pallets) or stores it, never turns one good into another, and every good in it can be put in and taken
+  out. Examples: the Fed Mods Pack Bale Storages (`ballenlager.xml`, `ballenlager2.xml`, `ballenlager3.xml`), Wood
+  Storages (`holzlager.xml`, `holzlagerXL.xml`) and diesel filling station (`Tanke.xml`), the Fed Produktions Pack
+  central warehouses (`Zentrallager_*.xml`) and the FS25_LogisticsHub depots (`depot_food.xml`, `depot_goods.xml`).
+- **STOCK-026** A STORAGE location holds every good in the production point's storage; one without a storage holds
+  nothing. A production point without a production list, with a production that has no inputs, or with one whose
+  outputs differ from its inputs stays a PRODUCTION.
 
 ## Bunker silos
 - **STOCK-020** A bunker silo is one BUNKER SILO location holding its `fillLevel` of one good: the input fill type
@@ -64,7 +76,7 @@ Show Stations and the hidden list all build on these locations.
   that storage (milk, manure, ...).
 
 ## Order, totals and keys
-- **STOCK-060** Locations come in this order: dry silos, liquid silos, feeding robots, bunker silos, productions,
+- **STOCK-060** Locations come in this order: dry silos, liquid silos, storage buildings, feeding robots, bunker silos, productions,
   animal pens; within each kind in the placeable system's order.
 - **STOCK-061** The farm's total of a good is the sum over all its locations, hidden ones included.
 - **STOCK-062** A good counts as in stock from 0.5 liters (`FarmInventory.MIN_LEVEL`; "half a liter" in the patch
