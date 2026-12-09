@@ -97,4 +97,8 @@ Renamed from SiloPricesTab to MySiloPricesTab on 2026-10-19, then to FarmInvento
   `translations/l10n_<lang>.xml` for more languages.
 - Multiplayer: amounts checked on a client in MP on 2026-10-20 (v0.4.0.0); MOD-031 stays [manual].
 
-- ZIPPING (user rule, 2026-11-09, every AI, every mod): build EVERY zip with `python -I "MOD PROJECTS\Library\_FS25Knowledge\tools\build_zip.py" <modFolder> <out.zip>`. NEVER use PowerShell Compress-Archive (it writes backslash paths). Then list the zip and confirm no `\` in any entry.
+- ZIPPING (user rule, 2026-11-09, updated 2026-12-09, every AI, every mod): ONE call straight from this folder:
+  `python -I "MOD PROJECTS\Library\_FS25Knowledge\tools\build_zip.py" <thisFolder> <Local_testing>\FS25_FarmInventory.zip`.
+  The script picks the shipped files itself (same rules as the DTM CI) and verifies the zip. This mod ships exactly
+  5 files: icon_farmInventory.dds, modDesc.xml, scripts/FarmInventory.lua, scripts/SiloLoadFilter.lua,
+  translations/l10n_en.xml. No staging folders, no hand-picked lists, no Compress-Archive.
